@@ -1863,32 +1863,69 @@ function stopCamera() {
     scanVideo.srcObject = null;
 }
 
-// Reads one frame. The card's QR is only 1.3 cm wide, so on a laptop webcam it is small in the picture:
-// the centre square (where the guide is) is read at full camera resolution - shrinking the frame made the
-// QR squares too small to decode - and every 3rd frame the whole picture, in case the card is off-centre.
-// Both polarities are tried (dark-on-light and light-on-dark).
+// Unsharp mask + contrast stretch (greyscale, in place): helps a slightly out-of-focus webcam picture
+function sharpenForScan(d, w, h) {
+    const n = w * h, r = 3, g = new Float32Array(n), tmp = new Float32Array(n), blur = new Float32Array(n);
+    for (let i = 0; i < n; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+    const at = (v, max) => Math.min(max - 1, Math.max(0, v));
+    for (let y = 0; y < h; y++) { // box blur, rows then columns
+        let s = 0;
+        for (let x = -r; x <= r; x++) s += g[y * w + at(x, w)];
+        for (let x = 0; x < w; x++) { tmp[y * w + x] = s / (2 * r + 1); s += g[y * w + at(x + r + 1, w)] - g[y * w + at(x - r, w)]; }
+    }
+    for (let x = 0; x < w; x++) {
+        let s = 0;
+        for (let y = -r; y <= r; y++) s += tmp[at(y, h) * w + x];
+        for (let y = 0; y < h; y++) { blur[y * w + x] = s / (2 * r + 1); s += tmp[at(y + r + 1, h) * w + x] - tmp[at(y - r, h) * w + x]; }
+    }
+    let lo = 255, hi = 0;
+    for (let i = 0; i < n; i++) { const v = g[i] + 1.5 * (g[i] - blur[i]); g[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const k = 255 / Math.max(1, hi - lo);
+    for (let i = 0; i < n; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = Math.max(0, Math.min(255, (g[i] - lo) * k));
+}
+
+// Reads one frame. The card's QR is only 1.3 cm wide, so on a laptop webcam it is small and often a bit
+// blurry. Each frame tries the next of these (all cycle within one second):
+//   centre square at full camera resolution / centre enlarged 2x / centre enlarged 3x /
+//   centre enlarged 2x and sharpened / whole picture (card off-centre)
+// Both polarities are tried, and jsQR also reads mirrored codes.
+const SCAN_PASSES = [
+    { part: 0.8, zoom: 1 },
+    { part: 0.4, zoom: 2 },
+    { part: 0.3, zoom: 3 },
+    { part: 0.4, zoom: 2, sharpen: true },
+    { part: 0, zoom: 1 }
+];
 let scanTick = 0;
 function readFrame() {
     if (scanBusy || scanVideo.readyState < 2 || !scanVideo.videoWidth) return;
     const vw = scanVideo.videoWidth;
     const vh = scanVideo.videoHeight;
-    scanTick++;
+    const pass = SCAN_PASSES[scanTick++ % SCAN_PASSES.length];
     let sx = 0, sy = 0, sw = vw, sh = vh;
-    if (scanTick % 3 !== 0) {
-        const side = Math.round(Math.min(vw, vh) * 0.8);
+    if (pass.part) {
+        const side = Math.round(Math.min(vw, vh) * pass.part);
         sx = Math.round((vw - side) / 2);
         sy = Math.round((vh - side) / 2);
         sw = sh = side;
     }
-    const scale = Math.min(1, 1280 / sw); // only very large (4K) frames are reduced
+    const scale = Math.min(pass.zoom, 1280 / sw); // only very large (4K) frames are reduced
     const w = Math.round(sw * scale);
     const h = Math.round(sh * scale);
     scanCanvas.width = w;
     scanCanvas.height = h;
     const ctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(scanVideo, sx, sy, sw, sh, 0, 0, w, h);
-    const code = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
+    const img = ctx.getImageData(0, 0, w, h);
+    if (pass.sharpen) sharpenForScan(img.data, w, h);
+    const code = window.jsQR(img.data, w, h, { inversionAttempts: 'attemptBoth' });
     if (code && code.data) handleScanned(code.data);
+    else if (scanTick === 50 && !scanBusy) { // ~10 s without a read
+        setScanStatus(`Still looking (camera ${vw}x${vh}). Laptop cameras blur up close: try 20-30 cm away, `
+            + 'tilt the card to remove glare, add light, or type the control number below.', 'warn');
+    }
 }
 
 // Webcams that support it are switched to continuous autofocus, which keeps a close-up card sharp
@@ -1914,10 +1951,13 @@ async function startCamera() {
         });
         if (scanModal.style.display === 'none') { stopCamera(); return; } // closed while starting
         enableAutofocus(scanStream);
+        // a front (laptop) camera is shown like a mirror, as the Windows Camera app does; reading is unaffected
+        const facing = (scanStream.getVideoTracks()[0].getSettings() || {}).facingMode;
+        scanVideo.classList.toggle('mirrored', facing !== 'environment');
         scanVideo.srcObject = scanStream;
         await scanVideo.play();
         scanTick = 0;
-        setScanStatus('Hold the back of the ID card about 10-15 cm from the camera, with the QR inside the frame. Good light helps.');
+        setScanStatus('Hold the back of the ID card about 15-25 cm from the camera, with the QR inside the frame. Keep it steady - good light helps.');
         scanTimer = setInterval(readFrame, 200);
     } catch (err) {
         stopCamera();

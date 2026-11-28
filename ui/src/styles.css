@@ -2847,6 +2847,11 @@ input[type="text"]:focus {
     display: block;
 }
 
+/* front camera shown like a mirror (display only) */
+.scan-video-box video.mirrored {
+    transform: scaleX(-1);
+}
+
 /* square guide where the QR should go */
 .scan-frame {
     position: absolute;
