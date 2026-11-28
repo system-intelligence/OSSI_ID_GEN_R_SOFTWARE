@@ -14,6 +14,8 @@ pin-config.json
 
 # Real signature of the authorized representative - keep it out of the repository
 VP-SIGNATURE.png
+# Kept installers - each one contains that signature
+releases/
 
 # OS / editor files
 .DS_Store
