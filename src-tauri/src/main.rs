@@ -8,7 +8,6 @@ mod format;
 mod images;
 mod paths;
 mod printer;
-mod provinces;
 mod qr;
 mod textfit;
 mod transfer;
@@ -102,31 +101,7 @@ fn verify_pin(state: State<AppState>, pin: Value) -> Value {
     json!({ "success": js_string(Some(&pin)) == js_string(config.get("pin")) })
 }
 
-// ---------- place of birth, control numbers, records ----------
-
-// Provinces for the Place of Birth dropdown (new cards use province codes; see provinces.rs)
-#[tauri::command]
-fn get_provinces(state: State<AppState>) -> Vec<Value> {
-    state.db.get_all_provinces().unwrap_or_else(|err| {
-        eprintln!("get-provinces error: {err}");
-        Vec::new()
-    })
-}
-
-// Code of a province (or, for cards made before the switch, a city)
-#[tauri::command]
-fn get_place_code(state: State<AppState>, place_name: Option<String>) -> Option<String> {
-    state.db.get_place_code(place_name.as_deref().unwrap_or("")).unwrap_or_else(|err| {
-        eprintln!("get-place-code error: {err}");
-        None
-    })
-}
-
-#[tauri::command]
-fn generate_control_number(state: State<AppState>, prefix: String, is_rehire: bool) -> Result<Value, String> {
-    let control_number = state.db.generate_control_number(&prefix, is_rehire)?;
-    Ok(json!({ "controlNumber": control_number }))
-}
+// ---------- records ----------
 
 #[tauri::command]
 fn get_all_records(state: State<AppState>) -> Vec<Value> {
@@ -158,14 +133,25 @@ fn load_authorized_signature(state: &AppState) -> Result<String, String> {
     Ok(format!("data:image/png;base64,{}", BASE64.encode(image)))
 }
 
-// Sequence number from a control number such as 260627ANG-0950 or 260627ANG-0950-RH
-fn control_sequence(control_number: &str) -> u32 {
-    let base = control_number.strip_suffix("-RH").unwrap_or(control_number);
-    base.rsplit('-')
-        .next()
-        .filter(|seq| seq.len() == 4 && seq.chars().all(|c| c.is_ascii_digit()))
-        .and_then(|seq| seq.parse().ok())
-        .unwrap_or(0)
+// Longest ID number accepted: 20 letters/digits/dashes still fit a version 1 QR code (21 x 21, see qr.rs)
+const ID_NUMBER_MAX_LEN: usize = 20;
+
+// The employee's ID number as pasted from the employee ID system (this app no longer generates numbers).
+// Spaces are dropped and letters uppercased, so " 260627pam-0950 " becomes 260627PAM-0950. Only letters,
+// digits and single dashes between them are accepted: the number is also the card's folder name and QR code.
+fn normalize_id_number(raw: &str) -> Result<String, String> {
+    let id: String = raw.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    if id.is_empty() {
+        return Err("Paste the employee's ID number from the employee ID system".into());
+    }
+    let valid = id.len() <= ID_NUMBER_MAX_LEN
+        && id.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()));
+    if !valid {
+        return Err(format!(
+            "\"{id}\" is not a valid ID number - use letters, digits and dashes only (e.g. 260627PAM-0950), at most {ID_NUMBER_MAX_LEN} characters"
+        ));
+    }
+    Ok(id)
 }
 
 fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
@@ -185,27 +171,25 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
         let first_name_with_middle =
             if middle_initial.is_empty() { first_name.to_string() } else { format!("{first_name} {middle_initial}") };
 
-        let (hire_date, city_of_birth) = (text(data, "hireDate"), text(data, "cityOfBirth"));
-        if hire_date.is_empty() || city_of_birth.is_empty() {
-            return Err("Enter Hire Date and Province of Birth to generate the control number".into());
-        }
-        let city_code = db
-            .get_place_code(city_of_birth)
-            .map_err(err)?
-            .ok_or_else(|| format!("No code found for place of birth {city_of_birth}"))?;
-        let is_rehire = flag(data, "isRehire");
-        // Prefix is YYMMDD + place code, e.g. 2026-06-27 in Pampanga -> 260627PAM (older cards: city code, e.g. ANG)
-        let prefix = format!("{}{city_code}", hire_date.replace('-', "").chars().skip(2).collect::<String>());
-
-        // Reuse the number already issued in this session when regenerating, so each ID keeps one number
-        let mut control_number = text(data, "controlNumber").to_string();
-        if control_number.is_empty()
-            || !control_number.starts_with(&format!("{prefix}-"))
-            || control_number.ends_with("-RH") != is_rehire
-        {
-            control_number = db.generate_control_number(&prefix, is_rehire)?;
-            db.reserve_control_number(&prefix, control_sequence(&control_number), is_rehire).map_err(err)?;
-        }
+        // The ID number comes from the employee ID system. One card per number: a number that already has a
+        // card here is refused, except when that same card is being regenerated (`existingCard`: downloaded
+        // again in the same session, or corrected through Edit) - then the stored number is kept exactly,
+        // so cards made before v1.5.0 stay editable whatever their number looks like.
+        let control_number = if flag(data, "existingCard") {
+            let existing = text(data, "controlNumber").trim().to_string();
+            if existing.is_empty() || db.card_owner(&existing).map_err(err)?.is_none() {
+                return Err(format!("No card with ID number {existing} on this PC to regenerate"));
+            }
+            existing
+        } else {
+            let id = normalize_id_number(text(data, "controlNumber"))?;
+            if let Some(owner) = db.card_owner(&id).map_err(err)? {
+                return Err(format!(
+                    "ID number {id} already has a card on this PC ({owner}). To correct that card, open it in Records and use Edit."
+                ));
+            }
+            id
+        };
 
         replacements = vec![
             // Box sizes match the <image> elements in templates/front-id.svg
@@ -228,10 +212,6 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
                 middle_initial,
                 suffix,
                 position: text(data, "position"),
-                hire_date,
-                city_of_birth,
-                city_code: &city_code,
-                is_rehire,
                 control_number: &control_number,
                 file_path: &format!("{folder}/{file_name}"),
                 ..Default::default()
@@ -240,13 +220,11 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
         .map_err(err)?;
     } else {
         template = &state.paths.back_template;
-        // Control number is issued with the front ID; the back is filed under the same number
+        // The back is filed under the ID number of the front downloaded before it
         let control_number = text(data, "controlNumber");
         if control_number.is_empty() {
-            return Err("Download the Front ID first - the back is filed under its control number".into());
+            return Err("Download the Front ID first - the back is filed under its ID number".into());
         }
-        let city_of_birth = text(data, "cityOfBirth");
-        let city_code = if city_of_birth.is_empty() { None } else { db.get_place_code(city_of_birth).map_err(err)? };
         let authorized_signature = load_authorized_signature(state)?;
         let (address1, address2) = (text(data, "addressLine1"), text(data, "addressLine2"));
         folder = format!("{control_number}_{}_{}", text(data, "surname"), text(data, "firstName"));
@@ -258,14 +236,10 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
                 first_name: text(data, "firstName"),
                 last_name: text(data, "surname"),
                 employee_name: text(data, "name"),
-                hire_date: text(data, "hireDate"),
-                city_of_birth,
-                city_code: city_code.as_deref().unwrap_or(""),
                 address1,
                 address2,
                 relationship: text(data, "relationship"),
                 contact: text(data, "contact"),
-                is_rehire: flag(data, "isRehire"),
                 control_number,
                 file_path: &format!("{folder}/{file_name}"),
                 ..Default::default()
@@ -280,7 +254,7 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
             ("{{ADDRESS_LINE2}}", xml_text(address2)),
             ("{{CONTACT_NO}}", xml_text(&format_contact_number(text(data, "contact")))),
             ("{{AUTHORIZED_SIGNATURE}}", authorized_signature),
-            // QR of the card's control number, so scanning it identifies the employee record
+            // QR of the card's ID number, so scanning it identifies the employee record
             ("{{QR_CODE}}", qr::qr_svg_path(control_number, qr::QR_X, qr::QR_Y, qr::QR_SIZE)?),
         ];
     }
@@ -353,7 +327,7 @@ fn card_side(path: Option<PathBuf>) -> Value {
 #[tauri::command]
 fn get_card_preview(state: State<AppState>, control_number: String) -> Value {
     if control_number.trim().is_empty() {
-        return json!({ "success": false, "error": "This record has no control number" });
+        return json!({ "success": false, "error": "This record has no ID number" });
     }
     json!({
         "success": true,
@@ -367,7 +341,7 @@ fn get_card_preview(state: State<AppState>, control_number: String) -> Value {
 #[tauri::command]
 fn log_print(state: State<AppState>, control_number: String, side: String, reason: Option<String>, printer: Option<String>) -> Value {
     if control_number.trim().is_empty() || !matches!(side.as_str(), "front" | "back") {
-        return json!({ "success": false, "error": "A print needs a control number and a side (front or back)" });
+        return json!({ "success": false, "error": "A print needs an ID number and a side (front or back)" });
     }
     match state.db.log_print(&control_number, &side, reason.as_deref().unwrap_or(""), printer.as_deref().unwrap_or("")) {
         Ok(entry) => json!({ "success": true, "entry": entry }),
@@ -571,7 +545,7 @@ fn import_cards(state: &AppState, data_base64: &str, password: &str) -> Result<V
             let reason = if owner.eq_ignore_ascii_case(&incoming) {
                 "already on this PC".to_string()
             } else {
-                format!("control number already used here by {owner}")
+                format!("ID number already used here by {owner}")
             };
             skipped.push(json!({ "controlNumber": control, "name": name, "reason": reason }));
             continue;
@@ -655,9 +629,6 @@ fn main() {
             check_pin_setup,
             setup_pin,
             verify_pin,
-            get_provinces,
-            get_place_code,
-            generate_control_number,
             get_all_records,
             reset_database,
             generate_svg,
@@ -685,10 +656,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sequence_from_control_number() {
-        assert_eq!(control_sequence("260627ANG-0950"), 950);
-        assert_eq!(control_sequence("260627ANG-0950-RH"), 950);
-        assert_eq!(control_sequence("20260627ALM-4728-RH"), 4728);
+    fn pasted_id_numbers_are_cleaned_and_checked() {
+        assert_eq!(normalize_id_number(" 260627pam-0950 ").unwrap(), "260627PAM-0950");
+        assert_eq!(normalize_id_number("270223CAB-9671-RH").unwrap(), "270223CAB-9671-RH");
+        assert_eq!(normalize_id_number("2606 27PAM-0950\n").unwrap(), "260627PAM-0950");
+        assert!(normalize_id_number("   ").unwrap_err().contains("Paste the employee's ID number"));
+        for bad in ["260627/PAM", "-0950", "0950-", "26--0950", "../ID", "ÑAME-1", "123456789012345678901"] {
+            assert!(normalize_id_number(bad).unwrap_err().contains("not a valid ID number"), "{bad}");
+        }
+        // 20 characters is the longest accepted, and still a version 1 QR
+        assert!(normalize_id_number("ABCDEFGHIJ-123456789").is_ok());
     }
 
     // Parity check against the Electron app: OSSI_PARITY_BASE is a throwaway project folder
@@ -726,12 +703,12 @@ mod tests {
         (AppState { db: Db::open(&paths.database).unwrap(), paths }, work)
     }
 
-    // Generates the front and back of a card on `pc` and returns its control number
-    fn make_card(pc: &AppState, first: &str, last: &str) -> String {
+    // Generates the front and back of a card with the given ID number on `pc` and returns that number
+    fn make_card(pc: &AppState, id_number: &str, first: &str, last: &str) -> String {
         let front = generate_card(
             pc,
-            &json!({ "isFront": true, "firstName": first, "lastName": last, "position": "SECURITY GUARD",
-                     "hireDate": "2026-06-27", "cityOfBirth": "PAMPANGA" }),
+            &json!({ "isFront": true, "controlNumber": id_number, "firstName": first, "lastName": last,
+                     "position": "SECURITY GUARD" }),
         )
         .unwrap();
         let control = front["controlNumber"].as_str().unwrap().to_string();
@@ -739,7 +716,7 @@ mod tests {
             pc,
             &json!({ "isFront": false, "controlNumber": control, "name": "Maria Cruz", "relationship": "Mother",
                      "addressLine1": "123 Rizal St", "addressLine2": "Quezon City", "contact": "09171234567",
-                     "surname": last, "firstName": first, "hireDate": "2026-06-27", "cityOfBirth": "PAMPANGA" }),
+                     "surname": last, "firstName": first }),
         )
         .unwrap();
         control
@@ -752,8 +729,8 @@ mod tests {
         }
         let (pc_a, work_a) = test_pc("a");
         let (pc_b, work_b) = test_pc("b");
-        let unprinted = make_card(&pc_a, "JUAN", "DELA CRUZ");
-        let printed = make_card(&pc_a, "PEDRO", "SANTOS");
+        let unprinted = make_card(&pc_a, "260627PAM-0950", "JUAN", "DELA CRUZ");
+        let printed = make_card(&pc_a, "260627PAM-0951", "PEDRO", "SANTOS");
         pc_a.db.log_print(&printed, "front", "", "SMART-51").unwrap();
 
         // Only the never-printed card is offered and sent
@@ -783,8 +760,10 @@ mod tests {
         assert!(find_card_file(&pc_b, &unprinted, "back", "back-id.svg").is_some());
         assert_eq!(pc_b.db.card_records(&unprinted).unwrap().len(), 2);
         assert_eq!(pc_b.db.card_transfers(&unprinted).unwrap()[0]["direction"], "in");
-        // ...and B never re-issues that control number
-        assert_eq!(pc_b.db.card_reservations(&unprinted).unwrap().len(), 1);
+        // ...and B refuses a new card with that number
+        assert!(generate_card(&pc_b, &json!({ "isFront": true, "controlNumber": unprinted, "firstName": "X", "lastName": "Y" }))
+            .unwrap_err()
+            .contains("already has a card on this PC (JUAN DELA CRUZ)"));
 
         // Importing the same file again adds nothing
         let again = import_cards(&pc_b, &data, "office-pass-2026").unwrap();
@@ -814,8 +793,8 @@ mod tests {
         };
         let front = generate_card(
             &pc,
-            &json!({ "isFront": true, "firstName": "JUAN", "lastName": "DELA CRSU", "position": "SECURITY GUARD",
-                     "hireDate": "2026-06-27", "cityOfBirth": "PAMPANGA", "idPicture": photo }),
+            &json!({ "isFront": true, "controlNumber": "260627PAM-0950", "firstName": "JUAN", "lastName": "DELA CRSU",
+                     "position": "SECURITY GUARD", "idPicture": photo }),
         )
         .unwrap();
         let control = front["controlNumber"].as_str().unwrap().to_string();
@@ -823,7 +802,7 @@ mod tests {
             &pc,
             &json!({ "isFront": false, "controlNumber": control, "name": "Maria Cruz", "relationship": "Mother",
                      "addressLine1": "123 Rizal St", "addressLine2": "Quezon City", "contact": "0917123456",
-                     "surname": "DELA CRSU", "firstName": "JUAN", "hireDate": "2026-06-27", "cityOfBirth": "PAMPANGA" }),
+                     "surname": "DELA CRSU", "firstName": "JUAN" }),
         )
         .unwrap();
         pc.db.log_print(&control, "front", "", "SMART-51").unwrap();
@@ -839,11 +818,11 @@ mod tests {
         // Nothing changed -> nothing regenerated or logged
         assert!(edit::save(&pc, &control, &json!({})).unwrap()["changed"].as_array().unwrap().is_empty());
 
-        // Fix the surname typo and the contact number; a hire date in the request is ignored (locked)
+        // Fix the surname typo and the contact number; a different ID number in the request is ignored (locked)
         let saved = edit::save(
             &pc,
             &control,
-            &json!({ "lastName": "dela cruz", "contact": "09171234567", "hireDate": "2020-01-01" }),
+            &json!({ "lastName": "dela cruz", "contact": "09171234567", "controlNumber": "999999XXX-0000" }),
         )
         .unwrap();
         assert_eq!(saved["needsReprint"], true);
@@ -862,7 +841,7 @@ mod tests {
         assert!(svg.contains("DELA CRUZ") && !svg.contains("DELA CRSU") && svg.contains(&control));
         assert!(edit::image_href(&svg, "id-pic").unwrap().starts_with("data:image/jpeg;base64,"));
         assert!(fs::read_to_string(&new_back).unwrap().contains("+63 917-123-4567"));
-        assert_eq!(pc.db.latest_card_record(&control, "front").unwrap().unwrap()["hire_date"], "2026-06-27");
+        assert!(pc.db.card_owner("999999XXX-0000").unwrap().is_none());
         assert_eq!(pc.db.card_edits(&control).unwrap().len(), 2);
         assert!(pc.db.export_candidates().unwrap().is_empty(), "a printed card is still not sendable");
 
@@ -876,8 +855,6 @@ mod tests {
         let record = IdRecord {
             first_name: "ANA",
             last_name: "REYES",
-            hire_date: "2026-06-27",
-            city_of_birth: "PAMPANGA",
             control_number: "260627PAM-0001",
             ..Default::default()
         };
@@ -898,7 +875,7 @@ mod tests {
         }
         let (pc_a, work_a) = test_pc("conflict-a");
         let (pc_b, work_b) = test_pc("conflict-b");
-        let control = make_card(&pc_a, "JUAN", "DELA CRUZ");
+        let control = make_card(&pc_a, "260627PAM-0950", "JUAN", "DELA CRUZ");
         let exported = export_cards(&pc_a, "office-pass-2026").unwrap();
         // PC B already has someone else under that number
         pc_b.db
@@ -907,7 +884,7 @@ mod tests {
         let data = BASE64.encode(fs::read(exported["path"].as_str().unwrap()).unwrap());
         let result = import_cards(&pc_b, &data, "office-pass-2026").unwrap();
         assert!(result["imported"].as_array().unwrap().is_empty());
-        assert_eq!(result["skipped"][0]["reason"], "control number already used here by ANA REYES");
+        assert_eq!(result["skipped"][0]["reason"], "ID number already used here by ANA REYES");
         assert_eq!(pc_b.db.card_owner(&control).unwrap().as_deref(), Some("ANA REYES"));
         // close the databases first: Windows cannot delete a file that is still open
         drop((pc_a, pc_b));
@@ -916,25 +893,32 @@ mod tests {
     }
 
     #[test]
-    fn new_cards_use_province_codes() {
-        let (pc, work) = test_pc("province");
-        let front = |place: &str| {
-            generate_card(
-                &pc,
-                &json!({ "isFront": true, "firstName": "JUAN", "lastName": "CRUZ", "position": "SECURITY OFFICER",
-                         "hireDate": "2026-06-27", "cityOfBirth": place }),
-            )
-            .unwrap()["controlNumber"]
-                .as_str()
-                .unwrap()
-                .to_string()
+    fn front_uses_the_pasted_id_number_once() {
+        let (pc, work) = test_pc("id-number");
+        let front = |extra: Value| {
+            let mut data = json!({ "isFront": true, "firstName": "JUAN", "lastName": "CRUZ", "position": "SECURITY OFFICER" });
+            data.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            generate_card(&pc, &data)
         };
-        assert!(front("PAMPANGA").starts_with("260627PAM-"));
-        assert!(front("Metro Manila").starts_with("260627NCR-"));
-        assert!(front("DAVAO DE ORO").starts_with("260627COM-")); // ISO keeps the old Compostela Valley code
-        assert!(generate_card(&pc, &json!({ "isFront": true, "firstName": "A", "lastName": "B", "hireDate": "2026-06-27", "cityOfBirth": "ATLANTIS" }))
-            .unwrap_err()
-            .contains("No code found for place of birth"));
+        // The pasted number is used as is (cleaned up), on the card, in the folder name and in the record
+        let made = front(json!({ "controlNumber": " 260627pam-0950 " })).unwrap();
+        assert_eq!(made["controlNumber"], "260627PAM-0950");
+        assert!(made["savePath"].as_str().unwrap().contains("260627PAM-0950_CRUZ_JUAN"));
+        let record = pc.db.latest_card_record("260627PAM-0950", "front").unwrap().unwrap();
+        assert!(record["hire_date"].is_null() && record["city_of_birth"].is_null() && record["is_rehire"] == 0);
+
+        // No number, or a malformed one, makes no card
+        assert!(front(json!({})).unwrap_err().contains("Paste the employee's ID number"));
+        assert!(front(json!({ "controlNumber": "260627 / PAM" })).unwrap_err().contains("not a valid ID number"));
+
+        // The same number again is refused, naming whose card it is...
+        let refused = front(json!({ "controlNumber": "260627PAM-0950" })).unwrap_err();
+        assert!(refused.contains("already has a card on this PC (JUAN CRUZ)"), "{refused}");
+        // ...unless that same card is being regenerated
+        assert!(front(json!({ "controlNumber": "260627PAM-0950", "existingCard": true })).is_ok());
+        // "Regenerating" a number with no card here is not a way around the checks
+        assert!(front(json!({ "controlNumber": "NOT/A-CARD", "existingCard": true })).unwrap_err().contains("No card with ID number"));
+
         drop(pc);
         let _ = fs::remove_dir_all(work);
     }

@@ -171,50 +171,15 @@
                         <div class="form-card-header">
                             <div class="form-card-icon"><i class="fas fa-hashtag"></i></div>
                             <div>
-                                <h3>Control Number</h3>
-                                <p>Generated from the hire date and province of birth</p>
+                                <h3>ID Number</h3>
+                                <p>Paste it from the employee ID system</p>
                             </div>
                         </div>
                         <div class="form-grid">
-                            <div class="field">
-                                <label for="back-hire-year">Hire Date</label>
-                                <div class="hire-date-row">
-                                    <input type="text" id="back-hire-year" placeholder="YY" maxlength="2" inputmode="numeric">
-                                    <span class="date-sep">/</span>
-                                    <input type="text" id="back-hire-month" placeholder="MM" maxlength="2" inputmode="numeric">
-                                    <span class="date-sep">/</span>
-                                    <input type="text" id="back-hire-day" placeholder="DD" maxlength="2" inputmode="numeric">
-                                </div>
-                                <span class="field-hint">Year / Month / Day</span>
-                            </div>
-                            <div class="field">
-                                <label>Province of Birth</label>
-                                <div class="select-wrapper" id="city-wrapper">
-                                    <div class="select-trigger" id="city-trigger" tabindex="0">
-                                        <span class="select-text">Select province</span>
-                                        <img src="../icons/chevron.png" class="chevron" alt="">
-                                    </div>
-                                    <select id="city-select" class="hidden-select">
-                                        <option value="">Select province</option>
-                                    </select>
-                                    <div class="select-options searchable">
-                                        <div class="select-search">
-                                            <i class="fas fa-search"></i>
-                                            <input type="text" class="select-search-input" placeholder="Search province..." autocomplete="off" aria-label="Search province">
-                                        </div>
-                                        <div id="city-options">
-                                            <div class="option" data-value="">Select province</div>
-                                        </div>
-                                        <div class="select-no-results" hidden>No province matches your search</div>
-                                    </div>
-                                </div>
-                            </div>
                             <div class="field span-2">
-                                <label class="switch-label">
-                                    <input type="checkbox" class="toggle-input" id="back-rehire">
-                                    <span class="toggle-slider"></span>
-                                    <span>Rehire <span class="field-hint inline">adds -RH to the control number</span></span>
-                                </label>
+                                <label for="idNumber">ID Number</label>
+                                <input type="text" id="idNumber" placeholder="e.g. 260627PAM-0950" maxlength="40" autocomplete="off" spellcheck="false">
+                                <span class="field-hint" id="idNumberHint">Printed on the front and in the QR code on the back. Letters, digits and dashes only.</span>
                             </div>
                         </div>
                     </div>
@@ -379,7 +344,7 @@
                         <div class="records-toolbar">
                             <div class="search-box">
                                 <i class="fas fa-search"></i>
-                                <input type="text" id="records-search" class="records-search-input" placeholder="Search name, control number, contact...">
+                                <input type="text" id="records-search" class="records-search-input" placeholder="Search name, ID number, contact...">
                             </div>
                             <div class="records-legend">
                                 <span class="card-chip front">Front</span>
@@ -392,7 +357,7 @@
                             <table id="records-table">
                                 <thead>
                                     <tr class="group-row">
-                                        <th colspan="10" class="group-employee">Employee</th>
+                                        <th colspan="7" class="group-employee">Employee</th>
                                         <th colspan="4" class="group-emergency">Emergency Contact</th>
                                         <th class="group-actions"></th>
                                     </tr>
@@ -401,10 +366,7 @@
                                         <th data-sort="createdAt">Created</th>
                                         <th data-sort="fullName">Full Name</th>
                                         <th data-sort="position">Position</th>
-                                        <th data-sort="controlNumber">Control No.</th>
-                                        <th data-sort="hireDate">Hire Date</th>
-                                        <th data-sort="cityOfBirth" title="Province of birth (older cards, made before the switch to provinces, show the city)">Place of Birth</th>
-                                        <th data-sort="isRehire">Rehire</th>
+                                        <th data-sort="controlNumber">ID No.</th>
                                         <th>Cards</th>
                                         <th data-sort="printCount" title="Times sent to the printer (front / back)">Printed</th>
                                         <th class="emergency-header" data-sort="emergencyName">Name</th>
@@ -445,7 +407,7 @@
                             <div class="log-stat">
                                 <span class="log-stat-label">Cards printed</span>
                                 <span class="log-stat-value" id="logStatCards">0</span>
-                                <span class="log-stat-sub">different control numbers</span>
+                                <span class="log-stat-sub">different ID numbers</span>
                             </div>
                         </div>
 
@@ -465,7 +427,7 @@
                             </div>
                             <div class="search-box">
                                 <i class="fas fa-search"></i>
-                                <input type="text" id="log-search" class="records-search-input" placeholder="Search name, control number, reason...">
+                                <input type="text" id="log-search" class="records-search-input" placeholder="Search name, ID number, reason...">
                             </div>
                         </div>
 
@@ -475,7 +437,7 @@
                                     <tr>
                                         <th>Date &amp; time</th>
                                         <th>Employee</th>
-                                        <th>Control No.</th>
+                                        <th>ID No.</th>
                                         <th>Side</th>
                                         <th>Type</th>
                                         <th>Reason</th>
@@ -592,7 +554,7 @@
                 <div class="preview-actions">
                     <!-- The wrapper shows the tooltip: a disabled button itself does not react to the mouse -->
                     <span class="tip-wrap" id="previewEditTip">
-                        <button class="modal-btn modal-btn-cancel" id="previewEditBtn" title="Correct a misspelling or update details - the control number stays the same">
+                        <button class="modal-btn modal-btn-cancel" id="previewEditBtn" title="Correct a misspelling or update details - the ID number stays the same">
                             <i class="fas fa-pen"></i> Edit
                         </button>
                     </span>
@@ -666,7 +628,7 @@
             </div>
             <div class="scan-status" id="scanStatus" role="status">Starting camera...</div>
             <div class="scan-manual">
-                <input type="text" id="scanManual" class="transfer-input" placeholder="Or type / use a USB scanner: control number, then Enter" autocomplete="off">
+                <input type="text" id="scanManual" class="transfer-input" placeholder="Or type / use a USB scanner: ID number, then Enter" autocomplete="off">
             </div>
             <div class="modal-actions">
                 <button class="modal-btn modal-btn-cancel" id="scanRetryBtn" hidden><i class="fas fa-redo"></i> Scan again</button>
@@ -675,13 +637,13 @@
         </div>
     </div>
 
-    <!-- Correct a saved card: same control number, every change is logged -->
+    <!-- Correct a saved card: same ID number, every change is logged -->
     <div id="editModal" class="modal-overlay edit-overlay" style="display: none;">
         <div class="preview-card edit-card" role="dialog" aria-modal="true" aria-labelledby="editTitle">
             <div class="preview-header">
                 <div>
                     <h3 id="editTitle">Edit card</h3>
-                    <span class="edit-subtitle">Fix a misspelling or update details. The control number never changes.</span>
+                    <span class="edit-subtitle">Fix a misspelling or update details. The ID number never changes.</span>
                 </div>
                 <button class="preview-close" id="editCloseBtn" aria-label="Close"><i class="fas fa-times"></i></button>
             </div>

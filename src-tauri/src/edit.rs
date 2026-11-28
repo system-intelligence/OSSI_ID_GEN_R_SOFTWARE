@@ -1,8 +1,8 @@
 // Correcting a card after it was generated (a misspelled name, a wrong contact number...).
 //
-// Rules: the control number never changes (it is the card's identity: QR code, folder, print log), so hire date
-// and city of birth - which make up that number - are locked. A card sent to another PC for printing cannot be
-// edited here. The photo and signatures are recovered from the saved card, so nothing has to be uploaded again.
+// Rules: the ID number never changes (it is the card's identity: QR code, folder, print log); a card with the wrong
+// number is replaced by a new card. A card sent to another PC for printing cannot be edited here. The photo and
+// signatures are recovered from the saved card, so nothing has to be uploaded again.
 // Saving regenerates both sides in place and records every changed field (from -> to) in card_edits.
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -75,11 +75,6 @@ pub fn load(state: &AppState, control_number: &str) -> Result<Value, String> {
         "sentOut": card.sent_out,
         "sentOutMessage": if card.sent_out { SENT_OUT } else { "" },
         "timesPrinted": card.times_printed,
-        "locked": {
-            "hireDate": value_text(f, "hire_date"),
-            "cityOfBirth": value_text(f, "city_of_birth"),
-            "isRehire": value_text(f, "is_rehire") == "1",
-        },
         "front": {
             "lastName": value_text(f, "last_name"),
             "firstName": value_text(f, "first_name"),
@@ -100,26 +95,13 @@ pub fn load(state: &AppState, control_number: &str) -> Result<Value, String> {
 }
 
 // Applies the corrections in `changes` (same keys as load() returns, plus optional new idPicture /
-// signaturePicture data URLs) and regenerates the card under the same control number
+// signaturePicture data URLs) and regenerates the card under the same ID number
 pub fn save(state: &AppState, control_number: &str, changes: &Value) -> Result<Value, String> {
     let card = current_card(state, control_number)?;
     if card.sent_out {
         return Err(SENT_OUT.into());
     }
     let f = &card.front;
-    let (hire_date, city_of_birth) = (value_text(f, "hire_date"), value_text(f, "city_of_birth"));
-    let is_rehire = value_text(f, "is_rehire") == "1";
-
-    // The regenerated card must keep this exact control number
-    let city_code = state
-        .db
-        .get_place_code(&city_of_birth)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("No code found for place of birth {city_of_birth}"))?;
-    let prefix = format!("{}{city_code}-", hire_date.replace('-', "").chars().skip(2).collect::<String>());
-    if !control_number.starts_with(&prefix) || control_number.ends_with("-RH") != is_rehire {
-        return Err("This card's control number does not match its hire date and city, so it cannot be edited".into());
-    }
 
     // New value of a field: the edited one if given, otherwise the current one
     let new = |key: &str, current: String, upper: bool| -> String {
@@ -193,20 +175,18 @@ pub fn save(state: &AppState, control_number: &str, changes: &Value) -> Result<V
     let front_data = json!({
         "isFront": true,
         "controlNumber": control_number,
+        "existingCard": true,
         "lastName": text(&front_values, "lastName"),
         "firstName": text(&front_values, "firstName"),
         "middleInitial": text(&front_values, "middleInitial"),
         "suffix": text(&front_values, "suffix"),
         "position": text(&front_values, "position"),
-        "hireDate": hire_date,
-        "cityOfBirth": city_of_birth,
-        "isRehire": is_rehire,
         "idPicture": id_picture.unwrap_or(card.id_picture),
         "signaturePicture": signature_picture.unwrap_or(card.signature_picture),
     });
     let result = crate::generate_card(state, &front_data)?;
     if result["controlNumber"].as_str() != Some(control_number) {
-        return Err("The control number changed while saving - please report this".into());
+        return Err("The ID number changed while saving - please report this".into());
     }
     if card.back.is_some() {
         let back_data = json!({
@@ -219,9 +199,6 @@ pub fn save(state: &AppState, control_number: &str, changes: &Value) -> Result<V
             "contact": text(&back_values, "contact"),
             "surname": text(&front_values, "lastName"),
             "firstName": text(&front_values, "firstName"),
-            "hireDate": hire_date,
-            "cityOfBirth": city_of_birth,
-            "isRehire": is_rehire,
         });
         crate::generate_card(state, &back_data)?;
     }

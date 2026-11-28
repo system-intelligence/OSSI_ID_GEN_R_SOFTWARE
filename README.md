@@ -64,22 +64,24 @@ On an installed PC the app keeps its working files in **`Documents\OSSI ID Gener
 These files survive updates and uninstalling. To move existing records to that PC, copy the `data\` folder
 (and `ID\` for the saved cards) into `Documents\OSSI ID Generator\` before starting the app.
 
-## Control number and place of birth
+## ID number
 
-A control number is `YYMMDD` (hire date) + a 3-letter **place of birth** code + `-` 4 digits, plus `-RH` for rehires,
-e.g. `260627PAM-0950`.
+Since v1.5.0 employee ID numbers are issued by the separate **employee ID system**; this app no longer generates them.
+Paste the number into **Front ID → ID Number** (e.g. `260627PAM-0950`). It is printed on the front, encoded in the QR
+on the back, and names the card's folder.
 
-- New cards use the **province of birth** (82 provinces + Metro Manila), so employees born in towns, barangays or
-  rural areas are covered. Codes are the official **ISO 3166-2:PH** province codes (e.g. PAM Pampanga, CEB Cebu,
-  BEN Benguet); Metro Manila, which has no ISO letter code, is **NCR**. List: `src-tauri/src/provinces.rs`.
-- Cards made earlier used a **city** code (e.g. ANG for Angeles City). They keep their numbers and can always be
-  viewed and printed. The city list is no longer part of the app; databases that already had it keep it, so on
-  those PCs older cards can still be edited too.
-- Tests make the build fail if the list is not 83 entries, or a code is not exactly 3 letters or is used twice.
+- Spaces are removed and letters uppercased. Only letters, digits and dashes are accepted, at most 20 characters
+  (the most that keeps the QR at its largest, easiest-to-scan size).
+- **One card per number:** a number that already has a card on this PC is refused, naming whose card it is. To fix
+  that card, use **Edit** (below). Downloading the same card again in the same session is fine.
+- The back ID is filed under the number of the front downloaded just before it.
+- Hire date, place of birth and Rehire are no longer asked for. Cards made before v1.5.0 keep those values in the
+  database (hidden) and keep their generated numbers; they can still be viewed, printed and edited.
+  The last version with them is tagged `v1.4.2-full` in git.
 
 ## Scanning an ID card's QR code
 
-The QR on the back of each ID holds its control number. **Records → Scan QR** opens the camera, reads the QR
+The QR on the back of each ID holds its ID number. **Records → Scan QR** opens the camera, reads the QR
 and opens that card (preview, history, Edit, Print).
 
 - The button is only usable when a camera is connected; otherwise it is locked with a "No camera found" tooltip.
@@ -92,8 +94,8 @@ and opens that card (preview, history, Edit, Print).
 
 **Records → View → Edit** fixes a misspelling or updates details without making a new card:
 
-- The **control number never changes**, so **hire date and place of birth are locked** (they make up the number).
-  If one of those is wrong, make a new card instead.
+- The **ID number never changes** (it is the card's identity: QR code, folder, print log). If it is wrong,
+  make a new card with the right number instead.
 - The photo and signatures are kept from the saved card; **Replace** swaps them.
 - Saving regenerates the front and back in place and records every change (from → to) in the card's history.
 - If the card was already printed, print it again with the reprint reason **Correction** and collect the old card.

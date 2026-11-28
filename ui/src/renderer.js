@@ -7,9 +7,6 @@ const ipcRenderer = {
             case 'check-pin-setup': return invoke('check_pin_setup');
             case 'setup-pin': return invoke('setup_pin', { pin: args[0] });
             case 'verify-pin': return invoke('verify_pin', { pin: args[0] });
-            case 'get-cities': return invoke('get_provinces'); // place of birth: provinces (see provinces.rs)
-            case 'get-city-code': return invoke('get_place_code', { placeName: args[0] ?? null });
-            case 'generate-control-number': return invoke('generate_control_number', { prefix: args[0], isRehire: !!args[1] });
             case 'get-all-records': return invoke('get_all_records');
             case 'reset-database': return invoke('reset_database');
             case 'generate-svg': return invoke('generate_svg', { data: args[0] });
@@ -63,21 +60,15 @@ const backAddress1Input = document.getElementById('back-address1');
 const backAddress2Input = document.getElementById('back-address2');
 const backRelationshipInput = document.getElementById('back-relationship');
 const backContactInput = document.getElementById('back-contact');
-const backHireYear = document.getElementById('back-hire-year');
-const backHireMonth = document.getElementById('back-hire-month');
-const backHireDay = document.getElementById('back-hire-day');
-const citySelect = document.getElementById('city-select');
-const cityOptions = document.getElementById('city-options');
-const cityTrigger = document.getElementById('city-trigger');
-const cityWrapper = document.getElementById('city-wrapper');
-const backRehire = document.getElementById('back-rehire');
+// Employee's ID number, pasted from the employee ID system (stored as control_number, as before)
+const idNumberInput = document.getElementById('idNumber');
+const idNumberHint = document.getElementById('idNumberHint');
 
 let idPicBase64 = null;
 let sigBase64 = null;
 let dataUpdated = false;
 let activeTab = 'front';
-let generatedControlNumber = '';
-// Control number issued by the last front download; the back ID is filed under it
+// ID number of the front downloaded in this session; the back ID is filed under it
 let issuedControlNumber = '';
 // SVG (data URL) of the card last downloaded from each tab, cleared as soon as that tab is edited again
 const lastGenerated = { front: null, back: null };
@@ -313,29 +304,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
     
-    // City custom select
-    const cityWrapperLocal = document.getElementById('city-wrapper');
-    const cityTriggerLocal = document.getElementById('city-trigger');
-    const cityOptionsContainer = document.getElementById('city-options');
-    const cityChevron = cityWrapperLocal.querySelector('.chevron');
-    
-    cityTriggerLocal.addEventListener('click', function(e) {
-        e.stopPropagation();
-        cityWrapperLocal.classList.toggle('open');
-        cityChevron.classList.toggle('rotate');
-    });
-    
-    cityOptionsContainer.querySelectorAll('.option').forEach(option => {
-        option.addEventListener('click', function() {
-            const value = this.dataset.value;
-            citySelect.value = value;
-            cityTriggerLocal.querySelector('.select-text').textContent = this.textContent;
-            cityWrapperLocal.classList.remove('open');
-            cityChevron.classList.remove('rotate');
-            autoGenerateControlNumber();
-        });
-    });
-    
     // Grey out placeholder values and highlight the chosen option in every custom select
     function syncSelectStates() {
         document.querySelectorAll('.select-wrapper').forEach(wrapper => {
@@ -440,10 +408,6 @@ document.addEventListener('DOMContentLoaded', function() {
         backRelationshipChevron.classList.remove('rotate');
         positionWrapper.classList.remove('open');
         positionChevron.classList.remove('rotate');
-        if (cityWrapperLocal) {
-            cityWrapperLocal.classList.remove('open');
-            if (cityChevron) cityChevron.classList.remove('rotate');
-        }
     });
     
     // New ID button - reset all fields
@@ -464,8 +428,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 const select = wrapper.querySelector('select');
                 wrapper.querySelector('.select-text').textContent = select.options[select.selectedIndex].textContent.trim();
             });
-            if (backRehire) backRehire.checked = false;
             setPhoneType('mobile');
+            showIdNumberHint(false);
             [preview, sigPreview].forEach(img => img.style.display = 'none');
             document.querySelectorAll('.placeholder-text').forEach(el => el.style.display = 'block');
             positionOtherInput.style.display = 'none';
@@ -473,7 +437,6 @@ document.addEventListener('DOMContentLoaded', function() {
             idPicBase64 = null;
             sigBase64 = null;
             dataUpdated = false;
-            generatedControlNumber = '';
             issuedControlNumber = '';
             lastGenerated.front = null;
             lastGenerated.back = null;
@@ -490,89 +453,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    // Load cities for the picker
-    async function loadCities() {
-        try {
-            const cities = await ipcRenderer.invoke('get-cities');
-            const container = document.getElementById('city-options');
-            const select = document.getElementById('city-select');
-            container.innerHTML = '<div class="option" data-value="">Select province</div>';
-            select.innerHTML = '<option value="">Select province</option>';
-            cities.forEach(c => {
-                const div = document.createElement('div');
-                div.className = 'option';
-                div.dataset.value = c.name;
-                div.textContent = c.name;
-                container.appendChild(div);
-                const option = document.createElement('option');
-                option.value = c.name;
-                option.textContent = c.name;
-                select.appendChild(option);
-            });
-            container.querySelectorAll('.option').forEach(option => {
-                option.addEventListener('click', function() {
-                    const value = this.dataset.value;
-                    citySelect.value = value;
-                    cityTrigger.querySelector('.select-text').textContent = this.textContent;
-                    cityWrapper.classList.remove('open');
-                    cityChevron.classList.toggle('rotate', false);
-                    autoGenerateControlNumber();
-                });
-            });
-        } catch (err) {
-            console.error('Failed to load cities:', err);
-        }
-    }
-    
-    function autoGenerateControlNumber() {
-        if (!backHireYear || !backHireMonth || !backHireDay || !citySelect) return;
-        const hireDate = getHireDate();
-        const city = citySelect.value;
-        if (hireDate && city) {
-            const dateStr = hireDate.replace(/-/g, '').slice(2);
-            ipcRenderer.invoke('get-city-code', city).then(code => {
-                if (code) {
-                    const prefix = `${dateStr}${code}`;
-                    const seq = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
-                    const suffix = backRehire && backRehire.checked ? '-RH' : '';
-                    generatedControlNumber = `${prefix}-${seq}${suffix}`;
-                }
-            });
-        }
-    }
-    
-    function validateBackDate() {
-        if (!backHireYear || !backHireMonth || !backHireDay) return false;
-        return getHireDate() !== '';
-    }
-    
-    [backHireYear, backHireMonth, backHireDay].forEach(el => {
-        if (!el) return;
-        el.addEventListener('input', function(e) {
-            let v = this.value.replace(/\D/g, '');
-            if (v.length > 2) v = v.slice(0, 2);
-            this.value = v;
-            if (validateBackDate() && citySelect && citySelect.value) {
-                autoGenerateControlNumber();
-            }
-        });
-    });
-    
-    if (citySelect) {
-        citySelect.addEventListener('change', () => {
-            if (validateBackDate()) autoGenerateControlNumber();
-        });
-    }
-    
-    if (backRehire) {
-        backRehire.addEventListener('change', () => {
-            if (validateBackDate() && citySelect && citySelect.value) {
-                autoGenerateControlNumber();
-            }
-        });
-    }
-    
-    loadCities();
 });
 
 
@@ -696,17 +576,53 @@ function setupBackNameFormatting() {
     });
 }
 
-// Hire date typed as YY / MM / DD, returned as YYYY-MM-DD (20YY), or '' if any part is missing or not a real date
-function getHireDate() {
-    const yy = backHireYear.value.trim();
-    const month = backHireMonth.value.trim().padStart(2, '0');
-    const day = backHireDay.value.trim().padStart(2, '0');
-    if (!/^\d{2}$/.test(yy) || !/^\d{2}$/.test(month) || !/^\d{2}$/.test(day)) return '';
-    const year = `20${yy}`;
-    const date = new Date(`${year}-${month}-${day}T00:00:00`);
-    if (isNaN(date.getTime()) || date.getMonth() + 1 !== parseInt(month, 10) || date.getDate() !== parseInt(day, 10)) return '';
-    return `${year}-${month}-${day}`;
+// ---------- ID number (pasted from the employee ID system) ----------
+
+// Same clean-up and rules as normalize_id_number in main.rs: spaces dropped, uppercase, letters/digits with
+// single dashes between them, at most 20 characters (so the QR on the back stays large and easy to scan)
+const ID_NUMBER_MAX_LEN = 20;
+function cleanIdNumber(value) {
+    return String(value || '').replace(/\s+/g, '').toUpperCase();
 }
+function isValidIdNumber(id) {
+    return id.length > 0 && id.length <= ID_NUMBER_MAX_LEN && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(id);
+}
+
+const ID_NUMBER_HINT = 'Printed on the front and in the QR code on the back. Letters, digits and dashes only.';
+function showIdNumberHint(message) {
+    idNumberHint.textContent = message || ID_NUMBER_HINT;
+    idNumberHint.classList.toggle('error', !!message);
+    idNumberInput.classList.toggle('invalid', !!message);
+}
+
+// Returns the cleaned ID number, or '' after showing what is wrong with it
+function validateIdNumber() {
+    const id = cleanIdNumber(idNumberInput.value);
+    if (idNumberInput.value !== id) idNumberInput.value = id;
+    if (!id) {
+        showIdNumberHint('Paste the employee\'s ID number from the employee ID system.');
+        return '';
+    }
+    if (!isValidIdNumber(id)) {
+        showIdNumberHint(`Use letters, digits and dashes only (e.g. 260627PAM-0950), at most ${ID_NUMBER_MAX_LEN} characters.`);
+        return '';
+    }
+    showIdNumberHint(false);
+    return id;
+}
+
+idNumberInput.addEventListener('input', () => {
+    const caret = idNumberInput.selectionStart;
+    const before = idNumberInput.value;
+    const cleaned = cleanIdNumber(before);
+    if (before !== cleaned) {
+        idNumberInput.value = cleaned;
+        const removed = before.slice(0, caret).length - cleanIdNumber(before.slice(0, caret)).length;
+        idNumberInput.setSelectionRange(caret - removed, caret - removed);
+    }
+    if (idNumberInput.classList.contains('invalid')) validateIdNumber();
+});
+idNumberInput.addEventListener('blur', () => { if (idNumberInput.value) validateIdNumber(); });
 
 // ---------- Printing to the ID card printer (IDP SMART-51 with card flipper: prints both sides in one pass) ----------
 
@@ -1246,21 +1162,39 @@ downloadBtn.addEventListener('click', async () => {
         if (positionValue === 'OTHERS' && positionOtherInput.value.trim()) {
             positionValue = positionOtherInput.value.trim();
         }
- data = {
-             idPicture: idPicBase64,
-             signaturePicture: sigBase64,
-             controlNumber: issuedControlNumber,
-             lastName: lastNameInput.value.trim() || 'LAST NAME',
-             suffix: suffixInput.value.trim(),
-             firstName: firstNameInput.value.trim() || 'FIRST NAME',
-             middleInitial: middleInitialInput.value.trim(),
-             position: positionValue || 'SECURITY GUARD',
-             isFront: activeTab === 'front',
-             hireDate: getHireDate(),
-             cityOfBirth: citySelect ? citySelect.value : '',
-             isRehire: backRehire ? backRehire.checked : false
-          };
+        const idNumber = validateIdNumber();
+        if (!idNumber) {
+            status.innerHTML = `<i class="fas fa-exclamation-circle"></i> <span id="status-text">${escapeHtml(idNumberHint.textContent)}</span>`;
+            status.className = 'status error';
+            idNumberInput.focus();
+            downloadBtn.disabled = false;
+            return;
+        }
+        data = {
+            idPicture: idPicBase64,
+            signaturePicture: sigBase64,
+            controlNumber: idNumber,
+            // Downloading the same card again in this session regenerates it instead of being refused as a duplicate
+            existingCard: idNumber === issuedControlNumber,
+            lastName: lastNameInput.value.trim() || 'LAST NAME',
+            suffix: suffixInput.value.trim(),
+            firstName: firstNameInput.value.trim() || 'FIRST NAME',
+            middleInitial: middleInitialInput.value.trim(),
+            position: positionValue || 'SECURITY GUARD',
+            isFront: true
+        };
     } else {
+        // The back is filed under the ID number of the front downloaded just before
+        const typedId = cleanIdNumber(idNumberInput.value);
+        if (!issuedControlNumber || typedId !== issuedControlNumber) {
+            const message = !issuedControlNumber
+                ? 'Download the Front ID first - the back is filed under its ID number.'
+                : `The ID number on the Front tab (${typedId || 'empty'}) is not the one downloaded (${issuedControlNumber}). Download the Front ID again first.`;
+            status.innerHTML = `<i class="fas fa-exclamation-circle"></i> <span id="status-text">${escapeHtml(message)}</span>`;
+            status.className = 'status error';
+            downloadBtn.disabled = false;
+            return;
+        }
         if (!validateContactNumber()) {
             const message = phoneType === 'mobile'
                 ? 'Contact number is not a valid mobile number - it must be 10 digits starting with 9, like +63 917 123 4567'
@@ -1289,10 +1223,7 @@ downloadBtn.addEventListener('click', async () => {
             surname: frontLastName,
             firstName: frontFirstName,
             isFront: false,
-            controlNumber: issuedControlNumber,
-            hireDate: getHireDate(),
-            cityOfBirth: citySelect ? citySelect.value : '',
-            isRehire: backRehire ? backRehire.checked : false
+            controlNumber: issuedControlNumber
         };
     }
 
@@ -1300,13 +1231,13 @@ downloadBtn.addEventListener('click', async () => {
         const result = await ipcRenderer.invoke('generate-svg', data);
         if (result.success) {
             if (result.controlNumber) issuedControlNumber = result.controlNumber;
-            // The back is filed under the control number issued with the front
+            // The back is filed under the ID number of the front
             lastGenerated[activeTab] = { svg: result.svgData, control: issuedControlNumber };
             updatePrintButton();
             status.innerHTML = `<i class="fas fa-check-circle"></i> <span id="status-text">SVG saved to: ${result.savePath}</span>`;
             status.className = 'status success';
         } else {
-            status.innerHTML = `<i class="fas fa-exclamation-circle"></i> <span id="status-text">Error: ${result.error}</span>`;
+            status.innerHTML = `<i class="fas fa-exclamation-circle"></i> <span id="status-text">Error: ${escapeHtml(result.error)}</span>`;
             status.className = 'status error';
         }
     } catch (err) {
@@ -1500,21 +1431,18 @@ async function loadRecords() {
         const mergedMap = new Map();
         
         records.forEach(r => {
-            // New records are linked by control number; older ones by the former ID number
+            // Linked by control_number (the ID number); very old records by the former id_number column
             const id = r.control_number || r.id_number || 'UNKNOWN';
             if (!mergedMap.has(id)) {
                 mergedMap.set(id, {
                     fullName: '',
                     emergencyName: '',
                     position: '',
-                    hireDate: '',
-                    cityOfBirth: '',
                     address1: '',
                     address2: '',
                     relationship: '',
                     contact: '',
                     controlNumber: '',
-                    isRehire: false,
                     createdAt: r.created_at,
                     hasFront: false,
                     hasBack: false
@@ -1525,14 +1453,11 @@ async function loadRecords() {
             
             if (r.type === 'back') {
                 item.emergencyName = item.emergencyName || r.employee_name || '';
-                item.hireDate = item.hireDate || r.hire_date || '';
-                item.cityOfBirth = item.cityOfBirth || r.city_of_birth || '';
                 item.address1 = item.address1 || r.address1 || '';
                 item.address2 = item.address2 || r.address2 || '';
                 item.relationship = item.relationship || r.relationship || '';
                 item.contact = item.contact || r.contact || '';
                 item.controlNumber = item.controlNumber || r.control_number || '';
-                if (r.is_rehire) item.isRehire = true;
                 item.hasBack = true;
             }
             
@@ -1540,10 +1465,7 @@ async function loadRecords() {
                 const frontName = [r.first_name, r.middle_initial, r.last_name, r.suffix].filter(Boolean).join(' ');
                 item.fullName = item.fullName || frontName || '';
                 item.position = item.position || r.position || '';
-                item.hireDate = item.hireDate || r.hire_date || '';
-                item.cityOfBirth = item.cityOfBirth || r.city_of_birth || '';
                 item.controlNumber = item.controlNumber || r.control_number || '';
-                if (r.is_rehire) item.isRehire = true;
                 item.hasFront = true;
             }
 
@@ -1571,15 +1493,12 @@ async function loadRecords() {
                 return [
                     r.fullName,
                     r.position,
-                    r.hireDate,
-                    r.cityOfBirth,
                     r.emergencyName,
                     r.relationship,
                     r.contact,
                     r.address1,
                     r.address2,
-                    r.controlNumber,
-                    r.isRehire ? 'Yes' : 'No'
+                    r.controlNumber
                 ].some(val => String(val || '').toLowerCase().includes(term));
             });
         }
@@ -1591,9 +1510,9 @@ async function loadRecords() {
             if (recordsSortColumn === 'printCount') {
                 aVal = a.printCount;
                 bVal = b.printCount;
-            } else if (recordsSortColumn === 'no' || recordsSortColumn === 'isRehire') {
-                aVal = recordsSortColumn === 'no' ? 0 : (a.isRehire ? 1 : 0);
-                bVal = recordsSortColumn === 'no' ? 0 : (b.isRehire ? 1 : 0);
+            } else if (recordsSortColumn === 'no') {
+                aVal = 0;
+                bVal = 0;
             } else if (recordsSortColumn === 'createdAt') {
                 aVal = a.createdAt ? new Date(a.createdAt).getTime() : 0;
                 bVal = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -1635,9 +1554,6 @@ async function loadRecords() {
                 <td class="cell-name">${cell(r.fullName)}</td>
                 <td>${cell(r.position)}</td>
                 <td>${r.controlNumber ? `<span class="control-chip">${escapeHtml(r.controlNumber)}</span>` : dash}</td>
-                <td>${cell(r.hireDate)}</td>
-                <td>${cell(r.cityOfBirth)}</td>
-                <td>${r.isRehire ? '<span class="badge badge-rehire">Rehire</span>' : '<span class="badge badge-muted">No</span>'}</td>
                 <td class="cell-cards">${r.hasFront ? '<span class="card-chip front">Front</span>' : ''}${r.hasBack ? '<span class="card-chip back">Back</span>' : ''}</td>
                 <td class="cell-printed">${r.printCount
                     ? `<span class="printed-count${r.printFront > 1 || r.printBack > 1 ? ' reprinted' : ''}" title="Front ${r.printFront}× · Back ${r.printBack}×">`
@@ -1655,7 +1571,7 @@ async function loadRecords() {
                 <td class="emergency-cell cell-address">${address || dash}</td>
                 <td class="cell-actions">
                     <button class="view-btn" data-control="${escapeHtml(r.controlNumber)}" data-name="${escapeHtml(r.fullName || r.emergencyName)}"
-                        ${r.controlNumber ? '' : 'disabled title="No control number"'}>
+                        ${r.controlNumber ? '' : 'disabled title="No ID number"'}>
                         <i class="fas fa-eye"></i> View
                     </button>
                 </td>
@@ -1747,7 +1663,7 @@ function setEditLocked(locked) {
     const tip = document.getElementById('previewEditTip');
     btn.disabled = locked;
     btn.innerHTML = locked ? '<i class="fas fa-lock"></i> Edit' : '<i class="fas fa-pen"></i> Edit';
-    btn.title = locked ? '' : 'Correct a misspelling or update details - the control number stays the same';
+    btn.title = locked ? '' : 'Correct a misspelling or update details - the ID number stays the same';
     tip.classList.toggle('has-tip', locked);
     tip.dataset.tip = locked
         ? 'Editing is locked: this card was sent to another PC for printing. Correct it on that PC.'
@@ -1809,7 +1725,7 @@ printBackBtn.addEventListener('click', () => {
 });
 
 // ---------- Scan an ID card's QR code (camera) ----------
-// The QR on the back holds the control number, e.g. 260921ANG-5518-RH. The Scan button is only usable when
+// The QR on the back holds the ID number, e.g. 260921ANG-5518-RH. The Scan button is only usable when
 // a camera is connected; it is re-checked whenever a device is plugged in or removed.
 
 const scanBtn = document.getElementById('scanQrBtn');
@@ -1924,7 +1840,7 @@ function readFrame() {
     if (code && code.data) handleScanned(code.data);
     else if (scanTick === 50 && !scanBusy) { // ~10 s without a read
         setScanStatus(`Still looking (camera ${vw}x${vh}). Laptop cameras blur up close: try 20-30 cm away, `
-            + 'tilt the card to remove glare, add light, or type the control number below.', 'warn');
+            + 'tilt the card to remove glare, add light, or type the ID number below.', 'warn');
     }
 }
 
@@ -1965,7 +1881,7 @@ async function startCamera() {
         setScanStatus(name === 'NotAllowedError'
             ? 'Camera access was blocked. Allow the camera for this app, then try again.'
             : name === 'NotFoundError' || name === 'OverconstrainedError'
-                ? 'No camera found. Connect a webcam, or type the control number below.'
+                ? 'No camera found. Connect a webcam, or type the ID number below.'
                 : name === 'NotReadableError'
                     ? 'The camera is being used by another program. Close it, then try again.'
                     : `Could not start the camera: ${err.message || err}`, 'error');
@@ -2019,7 +1935,7 @@ scanManual.addEventListener('keydown', e => {
     if (e.key === 'Enter' && scanManual.value.trim()) handleScanned(scanManual.value);
 });
 
-// ---------- Edit a saved card (same control number, every change logged) ----------
+// ---------- Edit a saved card (same ID number, every change logged) ----------
 
 const previewEditBtn = document.getElementById('previewEditBtn');
 const editModal = document.getElementById('editModal');
@@ -2114,11 +2030,8 @@ async function openEditModal() {
         editingCard = card;
         document.getElementById('editTitle').textContent = `Edit card ${card.front.firstName} ${card.front.lastName}`.trim();
         document.getElementById('editLocked').innerHTML = `
-            <span class="edit-locked-item"><i class="fas fa-lock"></i> Control No. <span class="control-chip">${escapeHtml(card.controlNumber)}</span></span>
-            <span class="edit-locked-item"><i class="fas fa-lock"></i> Hire date <strong>${escapeHtml(card.locked.hireDate)}</strong></span>
-            <span class="edit-locked-item"><i class="fas fa-lock"></i> Place of birth <strong>${escapeHtml(card.locked.cityOfBirth)}</strong></span>
-            ${card.locked.isRehire ? '<span class="badge badge-rehire">Rehire</span>' : ''}
-            <span class="edit-locked-note">Locked because they make up the control number. If one is wrong, make a new card.</span>`;
+            <span class="edit-locked-item"><i class="fas fa-lock"></i> ID No. <span class="control-chip">${escapeHtml(card.controlNumber)}</span></span>
+            <span class="edit-locked-note">The ID number identifies the card (QR code, print log). If it is wrong, make a new card.</span>`;
         for (const key of ['lastName', 'firstName', 'middleInitial']) {
             document.getElementById('edit-' + key).value = card.front[key] || '';
         }
