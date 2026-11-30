@@ -24,6 +24,7 @@ const ipcRenderer = {
             case 'get-card-for-edit': return invoke('get_card_for_edit', { controlNumber: args[0] });
             case 'update-card': return invoke('update_card', { controlNumber: args[0], changes: args[1] });
             case 'find-card': return invoke('find_card', { controlNumber: args[0] });
+            case 'read-website-card': return invoke('read_website_card', { dataBase64: args[0], password: args[1] });
             default: return Promise.reject(new Error(`Unknown channel: ${channel}`));
         }
     }
@@ -2351,6 +2352,128 @@ document.getElementById('receiveFromPcBtn').addEventListener('click', openImport
 [exportModal, importModal].forEach(modal => modal.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeTransferModals();
 }));
+
+// ---------- Import from website: fill the form from the employee record's ID card file ----------
+// HR makes the file on the OSSI Workforce System (employee record → ID card → Prepare ID card file). It fills
+// both tabs and both pictures; nothing is saved until the card is downloaded, as when typing by hand.
+const websiteModal = document.getElementById('websiteModal');
+const websiteFile = document.getElementById('websiteFile');
+const websitePassword = document.getElementById('websitePassword');
+const websiteStartBtn = document.getElementById('websiteStartBtn');
+const websiteError = document.getElementById('websiteError');
+
+function validateWebsiteForm() {
+    websiteStartBtn.disabled = !websiteFile.files.length || !websitePassword.value;
+}
+
+function openWebsiteModal() {
+    websiteFile.value = '';
+    websitePassword.value = '';
+    websiteError.textContent = '';
+    validateWebsiteForm();
+    websiteModal.style.display = 'flex';
+    websiteFile.focus();
+}
+
+function closeWebsiteModal() {
+    websiteModal.style.display = 'none';
+    websitePassword.value = '';
+}
+
+// A custom dropdown: the hidden <select>, the shown text, and which option looks chosen
+function setCustomSelect(select, value) {
+    const known = Array.from(select.options).some(option => option.value === value);
+    select.value = known ? value : '';
+    const wrapper = select.closest('.select-wrapper');
+    if (!wrapper) return;
+    wrapper.querySelector('.select-text').textContent = select.options[select.selectedIndex].textContent.trim();
+    wrapper.querySelector('.select-trigger').classList.toggle('is-placeholder', select.value === '');
+    wrapper.querySelectorAll('.option').forEach(option => option.classList.toggle('selected', option.dataset.value === select.value));
+}
+
+function showPicture(img, placeholder, dataUrl) {
+    img.src = dataUrl;
+    img.style.display = 'block';
+    updatePlaceholder(placeholder, true);
+}
+
+function fillFromWebsite(card) {
+    // Start from a clean form, exactly as New ID does
+    document.getElementById('newIdBtn').click();
+    const { front, back } = card;
+
+    lastNameInput.value = front.lastName;
+    firstNameInput.value = front.firstName;
+    middleInitialInput.value = front.middleInitial;
+    // The website sends "JR."; the front's options are " JR.", the back's " Jr."
+    setCustomSelect(suffixInput, front.suffix ? ' ' + front.suffix : '');
+    setCustomSelect(positionInput, front.position || 'SECURITY GUARD');
+    if (positionInput.value === 'OTHERS') {
+        positionOtherInput.style.display = 'block';
+        positionOtherInput.value = front.positionOther;
+    }
+    idNumberInput.value = front.idNumber;
+    idNumberInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+    backFirstNameInput.value = back.firstName;
+    backMiddleInitialInput.value = back.middleInitial;
+    backSurnameInput.value = back.surname;
+    const backSuffix = { 'JR.': ' Jr.', 'SR.': ' Sr.' }[back.suffix] ?? (back.suffix ? ' ' + back.suffix : '');
+    setCustomSelect(backSuffixInput, backSuffix);
+    setCustomSelect(backRelationshipInput, back.relationship);
+    if (back.contact) {
+        const type = isValidMobileInput(back.contact) ? 'mobile' : 'landline';
+        setPhoneType(type);
+        backContactInput.value = PHONE_TYPES[type].format(back.contact);
+    }
+    backAddress1Input.value = back.address1;
+    backAddress2Input.value = back.address2;
+
+    const missing = [];
+    if (card.idPicture) {
+        idPicBase64 = card.idPicture;
+        showPicture(preview, idPlaceholder, idPicBase64);
+    } else {
+        missing.push('ID photo');
+    }
+    if (card.signaturePicture) {
+        sigBase64 = card.signaturePicture;
+        showPicture(sigPreview, sigPlaceholder, sigBase64);
+    } else {
+        missing.push('signature');
+    }
+
+    checkReady();
+    const name = [front.firstName, front.lastName].filter(Boolean).join(' ');
+    const gap = missing.length ? ` The file has no ${missing.join(' or ')}: add it before downloading.` : '';
+    status.innerHTML = `<i class="fas ${missing.length ? 'fa-exclamation-circle' : 'fa-check-circle'}"></i> <span id="status-text">${escapeHtml(`Filled from the website: ${name} (${front.idNumber}). Check the Front ID and Back ID, then press Update Data.${gap}`)}</span>`;
+    status.className = missing.length ? 'status error' : 'status success';
+}
+
+websiteFile.addEventListener('change', validateWebsiteForm);
+websitePassword.addEventListener('input', validateWebsiteForm);
+websitePassword.addEventListener('keydown', e => { if (e.key === 'Enter' && !websiteStartBtn.disabled) websiteStartBtn.click(); });
+
+websiteStartBtn.addEventListener('click', async () => {
+    websiteStartBtn.disabled = true;
+    websiteStartBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Opening...';
+    websiteError.textContent = '';
+    try {
+        const data = await readFileAsBase64(websiteFile.files[0]);
+        const result = await ipcRenderer.invoke('read-website-card', data, websitePassword.value);
+        if (!result.success) throw new Error(result.error);
+        closeWebsiteModal();
+        fillFromWebsite(result.card);
+    } catch (err) {
+        websiteError.textContent = err.message || String(err);
+    }
+    websiteStartBtn.innerHTML = '<i class="fas fa-unlock"></i> Open &amp; Fill';
+    validateWebsiteForm();
+});
+
+document.getElementById('importWebsiteBtn').addEventListener('click', openWebsiteModal);
+document.getElementById('websiteCancelBtn').addEventListener('click', closeWebsiteModal);
+websiteModal.addEventListener('keydown', e => { if (e.key === 'Escape') closeWebsiteModal(); });
 
 // ---------- Print Log tab: every card side sent to the printer ----------
 

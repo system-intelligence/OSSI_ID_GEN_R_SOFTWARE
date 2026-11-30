@@ -79,6 +79,25 @@ on the back, and names the card's folder.
   database (hidden) and keep their generated numbers; they can still be viewed, printed and edited.
   The last version with them is tagged `v1.4.2-full` in git.
 
+## Import from website (v1.6.0)
+
+Instead of typing a new employee's details, fill the form from the **OSSI Workforce System**:
+
+1. **On the website** (HR): open the employee record → **ID card** → **Prepare ID card file**. Check the
+   name parts, the emergency contact and its two address lines (29 characters each), set a password
+   (8+ characters) and press **Save and download**. The file (`ID-card_<number>.ossi`) holds the details,
+   the 1×1 ID photo HR made and the signature the employee drew.
+2. **Here:** **Import from website** (bottom bar), choose the file, enter the password, **Open & Fill**.
+   Both tabs and both pictures are filled. Check them, then **Update Data** and download as usual.
+   Nothing is saved until the card is downloaded, and the one-card-per-number rule still applies.
+
+The file uses the same lock as *Send to other PC* (Argon2id + AES-256-GCM, `transfer.rs`); inside is JSON
+with `"format": "ossi-website-id"` (`website.rs`). Pictures must be real PNG or JPEG; text is cut to what
+the form allows. A website file opened with **Receive**, or a transfer file opened here, says which button
+to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file the website's own code
+made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
+apart unnoticed. Delete the downloaded file once the card is made.
+
 ## Scanning an ID card's QR code
 
 The QR on the back of each ID holds its ID number. **Records → Scan QR** opens the camera, reads the QR

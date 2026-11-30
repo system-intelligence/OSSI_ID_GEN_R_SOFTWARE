@@ -460,6 +460,9 @@
 
         <div class="action-bar">
             <div class="btn-row">
+                <button id="importWebsiteBtn" title="Fill the form from the ID card file made on the employee record">
+                    <i class="fas fa-file-import"></i> Import from website
+                </button>
                 <button id="newIdBtn">
                     <i class="fas fa-plus"></i> New ID
                 </button>
@@ -732,6 +735,28 @@
                     <button class="modal-btn modal-btn-cancel" id="exportOpenFolderBtn"><i class="fas fa-folder-open"></i> Open Folder</button>
                     <button class="modal-btn print-btn" id="exportDoneBtn">Done</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import from website: fill the form from the employee record's ID card file -->
+    <div id="websiteModal" class="modal-overlay" style="display: none;">
+        <div class="modal-card transfer-card" role="dialog" aria-modal="true" aria-labelledby="websiteTitle">
+            <div class="modal-icon transfer-icon"><i class="fas fa-file-import"></i></div>
+            <div class="modal-title" id="websiteTitle">Import from website</div>
+            <div class="modal-description">
+                Fills the Front ID and Back ID with the details, ID photo and signature from the
+                <strong>ID card file</strong> HR downloaded on the employee record (Prepare ID card file).
+                Nothing is saved until you download the card.
+            </div>
+            <label for="websiteFile">ID card file</label>
+            <input type="file" id="websiteFile" class="transfer-input" accept=".ossi">
+            <label for="websitePassword">Password</label>
+            <input type="password" id="websitePassword" class="transfer-input" autocomplete="off">
+            <div class="transfer-error" id="websiteError" role="alert"></div>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-cancel" id="websiteCancelBtn">Cancel</button>
+                <button class="modal-btn print-btn" id="websiteStartBtn" disabled><i class="fas fa-unlock"></i> Open &amp; Fill</button>
             </div>
         </div>
     </div>

@@ -11,6 +11,7 @@ mod printer;
 mod qr;
 mod textfit;
 mod transfer;
+mod website;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde_json::{json, Value};
@@ -505,6 +506,9 @@ fn export_for_printing(state: State<AppState>, password: String) -> Value {
 fn import_cards(state: &AppState, data_base64: &str, password: &str) -> Result<Value, String> {
     let data = BASE64.decode(data_base64.trim()).map_err(|_| "The selected file could not be read".to_string())?;
     let plain = transfer::decrypt(&data, password)?;
+    if serde_json::from_slice::<Value>(&plain).ok().and_then(|v| v.get("format").and_then(Value::as_str).map(str::to_string)).as_deref() == Some(website::FORMAT) {
+        return Err("This is an ID card file from the website: open it with Import from website, below the form".into());
+    }
     let package: transfer::Package =
         serde_json::from_slice(&plain).map_err(|_| "The transfer file is damaged".to_string())?;
     if package.format != transfer::FORMAT {
@@ -579,6 +583,20 @@ fn import_print_transfer(state: State<AppState>, data_base64: String, password: 
     import_cards(&state, &data_base64, &password).unwrap_or_else(|error| json!({ "success": false, "error": error }))
 }
 
+// ---------- Import from website: fill the form from the employee record's ID card file (website.rs) ----------
+
+#[tauri::command]
+fn read_website_card(data_base64: String, password: String) -> Value {
+    let card = BASE64
+        .decode(data_base64.trim())
+        .map_err(|_| "The selected file could not be read".to_string())
+        .and_then(|data| website::read(&data, &password));
+    match card {
+        Ok(card) => json!({ "success": true, "card": card }),
+        Err(error) => json!({ "success": false, "error": error }),
+    }
+}
+
 // ---------- QR scan: does this control number belong to a card on this PC? ----------
 
 #[tauri::command]
@@ -642,6 +660,7 @@ fn main() {
             get_export_candidates,
             export_for_printing,
             import_print_transfer,
+            read_website_card,
             open_exports_folder,
             get_card_for_edit,
             update_card,
