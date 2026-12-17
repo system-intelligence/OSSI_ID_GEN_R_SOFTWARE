@@ -1,0 +1,66 @@
+# CLAUDE.md: OSSI ID Card Generator
+
+Read this first, on any machine. It's this project's memory: what the app is, the owner's rules, and how work is done here. `README.md` is the user manual (how to run, build, import, scan, edit, send); this file is for whoever changes the code. Keep both current: when the owner gives a lasting instruction or a lesson is learned, add it here.
+
+## What this is
+
+A Windows desktop app that makes **OSSI (Oriental Sentinel Services Inc.) employee ID cards**, front and back, as SVG files opened in **CorelDRAW** and printed on the office's card printer. A Rust port (2026-09-29) of an older Electron app: same screens, Rust back end on **Tauri 2**.
+
+- **Version:** 1.6.0 (2026-11-30), in `src-tauri/Cargo.toml` (and the installer's name). Each release is one commit titled `vX.Y.Z: what changed`.
+- **Git:** `origin` = `github.com/system-intelligence/OSSI_ID_GEN_R_SOFTWARE`, branch `main` (the only one; tag `v1.4.2-full`). The owner commits and pushes; give them a one-line description in a single pair of double quotes, with no double quotes inside.
+- **Where it lives:** `C:\Users\IT\Documents\OSSI_ID_GEN_R_SOFTWARE` on the office PC. The website (OSSI Workforce System) is a separate project in `C:\Users\IT\Herd\ossi_official_site`, with its own `CLAUDE.md`.
+
+## Code map
+
+| Path | What |
+|---|---|
+| `ui/index.html`, `ui/src/renderer.js`, `styles.css`, `phone.js` | The screens (plain HTML/CSS/JS, no build step) |
+| `ui/vendor/` | Font Awesome and jsQR, bundled so the app works **offline**: never load anything from the internet |
+| `src-tauri/src/main.rs` | Tauri commands (what the screens call) |
+| `db.rs` | SQLite (`rusqlite`, bundled): employee records, card history, print log |
+| `edit.rs` | Correcting a saved card (Edit): history from → to, regenerates in place |
+| `format.rs`, `textfit.rs` | Card text: cleaning and fitting; `rustybuzz` measures centred text with the installed fonts so it's written left-anchored (CorelDRAW imports that exactly) |
+| `images.rs` | Crops and pads the photo and signatures to their boxes (CorelDRAW ignores `preserveAspectRatio`) |
+| `qr.rs` | The QR on the back (the ID number), drawn as an SVG path |
+| `printer.rs` | Finds the card printer (Smart 51 / "S21" setup) |
+| `paths.rs` | Where data lives: `Documents\OSSI ID Generator\` when installed, `data/` when run from source, `OSSI_BASE_DIR` to point at the old Electron folder |
+| `transfer.rs` | The `.ossi` lock: `OSSIXFER` header, Argon2id key from the password, AES-256-GCM; "Send to other PC" files (`"format": "ossi-print-transfer"`) |
+| `website.rs` | **Import from website**: opens the website's ID card file (`"format": "ossi-website-id"`, version 1) with the same lock |
+| `templates/front-id.svg`, `back-id.svg` | The card designs |
+| `src-tauri/tests/website-id-card.ossi` | A file the **website's** code made (sample data, password `sample pass 1`) |
+
+## Owner's rules
+
+- **The ID number comes from the website, never from this app** (since v1.5.0). It's pasted on Front ID: spaces removed, uppercased, letters, digits and dashes only, at most 20 characters (more makes the QR smaller and harder to scan). Hire date, province and Rehire were removed then; old cards keep them hidden. The last version with them is tagged `v1.4.2-full`.
+- **One card per number:** a number that already has a card on this PC is refused, naming whose. Fix a card with **Edit**; the number never changes (it's the QR, the folder and the print log).
+- **No card is printed twice by accident:** Send to other PC includes only unprinted cards and marks them sent; printing a sent card asks for a reprint reason. Receive only adds, never overwrites.
+- **Employee data never goes into git:** `data/`, `ID/`, `exports/`, `*.ossi` (except the test file), `*.db`, `pin-config.json`. **`VP-SIGNATURE.png` is the real signature** of the authorized representative: never in git, and `releases/` (kept installers, which bundle it) isn't either. Keep installers inside the office.
+- **Passwords travel separately** from the file (never on the same USB), and a `.ossi` file is deleted once imported.
+- **Works offline:** fonts, icons and the QR reader are bundled.
+
+## The link with the website (change both sides together)
+
+The website's HR makes the file (**ID card → Prepare ID card file** on the employee record: `app/Actions/People/PrepareIdCardFile.php`, `app/Support/IdCardFile.php`, the signature made see-through by `app/Support/TransparentSignature.php`); this app opens it (`website.rs`). They share the lock and the JSON fields (name in parts, the emergency contact's name in parts and its two address lines of 29 characters, the 1×1 ID photo, the drawn signature).
+
+- **When the format changes, change both projects in the same step**, and bump `version` if old files must still be told apart.
+- Each side's test opens a file the other made: here `cargo test website` (`website::tests::opens_a_file_made_by_the_website` reads `tests/website-id-card.ossi`), on the website `tests/Feature/People/IdCardFileTest.php`. **Remake `website-id-card.ossi` with the website's own code** (sample data, no real person, the same password) whenever the format changes, and commit it here.
+- Pictures must be real PNG or JPEG (at most 5 MB); text is cut to what the form allows.
+- A website file opened with **Receive**, or a transfer file opened with **Import from website**, says which button to use.
+
+## Done means
+
+1. `cd src-tauri` then `cargo test` passes (and `cargo build` has no warnings worth keeping).
+2. Try it in the running app (`cargo run`): generate a front and back, open them in CorelDRAW if the layout changed.
+3. Bump the version in `Cargo.toml` for a release, build with `cargo tauri build` (needs `VP-SIGNATURE.png` in the root; one-time `cargo install tauri-cli --version "^2" --locked`). The installer is `src-tauri/target/release/bundle/nsis/OSSI ID Card Generator_<version>_x64-setup.exe`; keep a copy in `releases/` (not in git).
+4. Update `README.md` for anything a user does differently, and this file for a new rule or lesson.
+
+## Lessons
+
+- **CorelDRAW is the real target, not the browser:** it ignores `preserveAspectRatio` and places centred text differently, so images are cropped to their boxes and text is measured and written left-anchored (v1.0, 2026-10-01).
+- **Laptop webcams are blurry:** the QR reader takes a full-resolution centre crop at 1080p with autofocus, then zoom and sharpen passes (v1.4.1, v1.4.2). Test scanning with a real laptop camera, not only a phone.
+- **A nested, old git folder exists at `src-tauri/.git`** (one commit, "ID Card - printer S21 setup", from before the port was finished). The real repository is the project root. Run git from the root, never `git -C src-tauri`; ask the owner before deleting it.
+- Escape every form value written into the SVG (added 2026-10-01): an `&` or `<` in a name would break the file.
+
+## Moving to a new PC
+
+Not in git, so copy them privately: `VP-SIGNATURE.png`, `data/` (records and PIN), `ID/` (generated cards), `releases/`. On an installed PC the working files are in `Documents\OSSI ID Generator\` (`data\`, `ID\`, an optional `VP-SIGNATURE.png` that replaces the bundled one); copy that folder before starting the app there. To build: Rust (stable, MSVC), Microsoft C++ Build Tools, WebView2, then `cargo install tauri-cli --version "^2" --locked`.
