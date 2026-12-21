@@ -98,6 +98,13 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## Company address on the front (v1.6.7)
+
+The front's header now reads **Unit A #6 St. Peter Street Remerville Subd.** / **Brgy. Baesa Quezon City**
+("Subdivision" shortened so the first line keeps its space). Both lines were remade sharper, at the same
+size and place as before. Cards made before keep the old address: to update one, open it in **Edit**,
+save (both sides are remade) and print it again.
+
 ## Address capitals (v1.6.6)
 
 The Back ID's address lines still start each word with a capital, but **capitals you type stay**: type
