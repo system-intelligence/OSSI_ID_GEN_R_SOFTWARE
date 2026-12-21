@@ -586,33 +586,21 @@ function setupBackNameFormatting() {
     });
 
 
-    // Address Line 1 auto-capitalize each word
-    backAddress1Input.addEventListener('input', function (e) {
-        const cursorPos = e.target.selectionStart;
-        const value = e.target.value;
-        const capitalized = value.toLowerCase().split(' ').map(word =>
-            word.charAt(0).toUpperCase() + word.slice(1)
-        ).join(' ');
-        if (e.target.value !== capitalized) {
-            const diff = capitalized.length - e.target.value.length;
-            e.target.value = capitalized;
-            e.target.setSelectionRange(cursorPos + diff, cursorPos + diff);
-        }
-    });
-
-    // Address Line 2 auto-capitalize each word
-    backAddress2Input.addEventListener('input', function (e) {
-        const cursorPos = e.target.selectionStart;
-        const value = e.target.value;
-        const capitalized = value.toLowerCase().split(' ').map(word =>
-            word.charAt(0).toUpperCase() + word.slice(1)
-        ).join(' ');
-        if (e.target.value !== capitalized) {
-            const diff = capitalized.length - e.target.value.length;
-            e.target.value = capitalized;
-            e.target.setSelectionRange(cursorPos + diff, cursorPos + diff);
-        }
-    });
+    // Address lines: each word starts with a capital, and capitals typed on purpose stay (NHA, BLK, GSIS,
+    // Caps Lock), so "balubad nha" becomes "Balubad NHA", not "Balubad Nha" (the owner, 2026-12-21)
+    function capitalizeAddress(value) {
+        return value.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+    }
+    for (const input of [backAddress1Input, backAddress2Input]) {
+        input.addEventListener('input', function (e) {
+            const cursorPos = e.target.selectionStart;
+            const capitalized = capitalizeAddress(e.target.value);
+            if (e.target.value !== capitalized) {
+                e.target.value = capitalized;
+                e.target.setSelectionRange(cursorPos, cursorPos);
+            }
+        });
+    }
 }
 
 // ---------- ID number (pasted from the employee ID system) ----------

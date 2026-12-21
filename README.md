@@ -98,6 +98,12 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## Address capitals (v1.6.6)
+
+The Back ID's address lines still start each word with a capital, but **capitals you type stay**: type
+`balubad NHA` and it reads *Balubad NHA* (it used to become *Nha*). Use Caps Lock for short forms like NHA,
+BLK, GSIS or QC. Typed all in capitals, the whole line stays in capitals.
+
 ## Paper copy (PDF) on Letter bond (v1.6.5)
 
 In **Records → View**, **Paper copy (PDF)** saves one Letter page (short bond, 8.5 × 11 in) with the
