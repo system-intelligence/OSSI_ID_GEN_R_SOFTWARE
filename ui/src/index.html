@@ -164,6 +164,22 @@
                                 </div>
                                 <input type="text" id="position-other" placeholder="Please specify position" class="hidden-other">
                             </div>
+                            <!-- Which "if found, please contact" number the back prints (v1.6.3): follows the position,
+                                 and can be changed for an Others position that is field work -->
+                            <div class="field span-2">
+                                <div class="label-row">
+                                    <label>Lost card contact</label>
+                                    <div class="segmented" role="radiogroup" aria-label="Lost card contact">
+                                        <button type="button" class="seg-btn active" data-staff-group="field" role="radio" aria-checked="true">
+                                            <i class="fas fa-user-shield"></i> Field staff
+                                        </button>
+                                        <button type="button" class="seg-btn" data-staff-group="office" role="radio" aria-checked="false">
+                                            <i class="fas fa-building"></i> Office staff
+                                        </button>
+                                    </div>
+                                </div>
+                                <span class="field-hint" id="staff-group-hint"></span>
+                            </div>
                         </div>
                     </div>
 
@@ -668,6 +684,20 @@
                             <label for="edit-position">Position</label>
                             <div class="edit-chevron"><select id="edit-position" class="edit-select"></select></div>
                             <input type="text" id="edit-position-other" class="edit-upper edit-position-other" placeholder="Please specify position" hidden>
+                        </div>
+                        <div class="field span-2">
+                            <div class="label-row">
+                                <label>Lost card contact</label>
+                                <div class="segmented" role="radiogroup" aria-label="Lost card contact" id="edit-staff-group">
+                                    <button type="button" class="seg-btn" data-staff-group="field" role="radio" aria-checked="false">
+                                        <i class="fas fa-user-shield"></i> Field staff
+                                    </button>
+                                    <button type="button" class="seg-btn" data-staff-group="office" role="radio" aria-checked="false">
+                                        <i class="fas fa-building"></i> Office staff
+                                    </button>
+                                </div>
+                            </div>
+                            <span class="field-hint" id="edit-staff-group-hint"></span>
                         </div>
                     </div>
                     <div class="edit-images">

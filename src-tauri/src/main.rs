@@ -156,16 +156,34 @@ fn normalize_id_number(raw: &str) -> Result<String, String> {
 }
 
 // "If found, please contact" on the back (the owner, 2026-12-21): field staff's cards one number, office staff's
-// another. Field staff are the guard ranks on the front; every other position (IT, Others) is office staff.
+// another. The Front ID has a Field staff / Office staff switch that follows the position (the guard ranks are
+// field, any other office) and can be flipped by hand: an Others position may be field work (the owner: "what if
+// others position included not from the choices"). The front record keeps the choice; the back prints its number.
 const FIELD_FOUND_CONTACT: &str = "+63 927-430-1483";
 const OFFICE_FOUND_CONTACT: &str = "+63 917-567-9888";
+pub const STAFF_FIELD: &str = "field";
+pub const STAFF_OFFICE: &str = "office";
 
-fn found_contact_for(position: &str) -> &'static str {
+// The switch's starting point for a position
+fn staff_group_for_position(position: &str) -> &'static str {
     match position.trim().to_uppercase().as_str() {
         // An unknown position (a card made before positions were saved) keeps the number every card had
-        "SECURITY GUARD" | "SECURITY OFFICER" | "" => FIELD_FOUND_CONTACT,
-        _ => OFFICE_FOUND_CONTACT,
+        "SECURITY GUARD" | "SECURITY OFFICER" | "" => STAFF_FIELD,
+        _ => STAFF_OFFICE,
     }
+}
+
+// The card's group: what was chosen, else what its position suggests (cards made before v1.6.3)
+pub fn staff_group(chosen: &str, position: &str) -> &'static str {
+    match chosen {
+        STAFF_FIELD => STAFF_FIELD,
+        STAFF_OFFICE => STAFF_OFFICE,
+        _ => staff_group_for_position(position),
+    }
+}
+
+fn found_contact_for(group: &str) -> &'static str {
+    if group == STAFF_OFFICE { OFFICE_FOUND_CONTACT } else { FIELD_FOUND_CONTACT }
 }
 
 fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
@@ -217,6 +235,7 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
         folder = format!("{control_number}_{last_name}_{first_name}");
         file_name = "front-id.svg";
         issued_control_number = Value::String(control_number.clone());
+        let group = staff_group(text(data, "staffGroup"), text(data, "position"));
 
         db.save_id_record(
             "front",
@@ -227,6 +246,7 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
                 suffix,
                 position: text(data, "position"),
                 control_number: &control_number,
+                staff_group: group,
                 file_path: &format!("{folder}/{file_name}"),
                 ..Default::default()
             },
@@ -240,12 +260,10 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
             return Err("Download the Front ID first - the back is filed under its ID number".into());
         }
         let authorized_signature = load_authorized_signature(state)?;
-        // The front is made first and keeps the position (Edit regenerates the front before the back too)
-        let position = db
-            .latest_card_record(control_number, "front")
-            .map_err(err)?
-            .and_then(|front| front.get("position").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_default();
+        // The front is made first and keeps the Field / Office choice (Edit regenerates the front before the back too)
+        let front = db.latest_card_record(control_number, "front").map_err(err)?.unwrap_or_default();
+        let front_text = |key: &str| front.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let group = staff_group(&front_text("staff_group"), &front_text("position"));
         let (address1, address2) = (text(data, "addressLine1"), text(data, "addressLine2"));
         folder = format!("{control_number}_{}_{}", text(data, "surname"), text(data, "firstName"));
         file_name = "back-id.svg";
@@ -274,7 +292,7 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
             ("{{ADDRESS_LINE2}}", xml_text(address2)),
             ("{{CONTACT_NO}}", xml_text(&format_contact_number(text(data, "contact")))),
             ("{{AUTHORIZED_SIGNATURE}}", authorized_signature),
-            ("{{FOUND_CONTACT}}", found_contact_for(&position).to_string()),
+            ("{{FOUND_CONTACT}}", found_contact_for(group).to_string()),
             // QR of the card's ID number, so scanning it identifies the employee record
             ("{{QR_CODE}}", qr::qr_svg_path(control_number, qr::QR_X, qr::QR_Y, qr::QR_SIZE)?),
         ];
@@ -964,11 +982,18 @@ mod tests {
 
     #[test]
     fn field_staff_and_office_staff_have_their_own_if_found_number() {
-        assert_eq!(found_contact_for("SECURITY GUARD"), "+63 927-430-1483");
-        assert_eq!(found_contact_for("Security Officer "), "+63 927-430-1483");
-        assert_eq!(found_contact_for("INFORMATION TECHNOLOGY"), "+63 917-567-9888");
-        assert_eq!(found_contact_for("HR OFFICER"), "+63 917-567-9888"); // Others, with its title
-        assert_eq!(found_contact_for(""), "+63 927-430-1483", "an old card without a position keeps the old number");
+        assert_eq!(found_contact_for(STAFF_FIELD), "+63 927-430-1483");
+        assert_eq!(found_contact_for(STAFF_OFFICE), "+63 917-567-9888");
+        // The switch starts from the position...
+        assert_eq!(staff_group("", "SECURITY GUARD"), STAFF_FIELD);
+        assert_eq!(staff_group("", "Security Officer "), STAFF_FIELD);
+        assert_eq!(staff_group("", "INFORMATION TECHNOLOGY"), STAFF_OFFICE);
+        assert_eq!(staff_group("", "HR OFFICER"), STAFF_OFFICE); // Others, with its title
+        assert_eq!(staff_group("", ""), STAFF_FIELD, "an old card without a position keeps the old number");
+        // ...and what was chosen wins: an Others position that is field work, or the other way round
+        assert_eq!(staff_group(STAFF_FIELD, "SHIFT-IN-CHARGE"), STAFF_FIELD);
+        assert_eq!(staff_group(STAFF_OFFICE, "SECURITY GUARD"), STAFF_OFFICE);
+        assert_eq!(staff_group("anything else", "SHIFT-IN-CHARGE"), STAFF_OFFICE);
         let template = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("templates").join("back-id.svg")).unwrap();
         assert!(template.contains("{{FOUND_CONTACT}}") && !template.contains("927-430-1483"), "the number comes from the app, not the template");
     }

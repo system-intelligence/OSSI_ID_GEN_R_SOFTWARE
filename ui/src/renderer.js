@@ -62,6 +62,35 @@ const backAddress2Input = document.getElementById('back-address2');
 const backRelationshipInput = document.getElementById('back-relationship');
 // "Please specify" box under Relationship, shown only when Others is chosen (v1.6.2)
 const backRelationshipOtherInput = document.getElementById('back-relationship-other');
+
+// Lost card contact (v1.6.3): the back's "if found, please contact" number, by Field staff / Office staff.
+// The numbers are also in src-tauri/src/main.rs (what the card prints): change both together.
+const STAFF_CONTACT = { field: '+63 927-430-1483', office: '+63 917-567-9888' };
+let staffGroup = 'field';
+
+// What a position suggests: the guard ranks are field staff, anything else office staff (changeable by hand)
+function groupForPosition(position) {
+    return ['SECURITY GUARD', 'SECURITY OFFICER', ''].includes(String(position || '').trim().toUpperCase()) ? 'field' : 'office';
+}
+
+// Marks one switch's buttons and writes its hint
+function showStaffGroup(buttons, hint, group) {
+    buttons.forEach(btn => {
+        const active = btn.dataset.staffGroup === group;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', String(active));
+    });
+    hint.textContent = `Back of the card: if found, please contact ${STAFF_CONTACT[group]}`;
+}
+
+function setStaffGroup(group) {
+    staffGroup = group === 'office' ? 'office' : 'field';
+    showStaffGroup(document.querySelectorAll('#front-panel [data-staff-group]'), document.getElementById('staff-group-hint'), staffGroup);
+}
+
+document.querySelectorAll('#front-panel [data-staff-group]').forEach(btn =>
+    btn.addEventListener('click', () => setStaffGroup(btn.dataset.staffGroup)));
+setStaffGroup('field');
 const backContactInput = document.getElementById('back-contact');
 // Employee's ID number, pasted from the employee ID system (stored as control_number, as before)
 const idNumberInput = document.getElementById('idNumber');
@@ -303,6 +332,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 positionOtherInput.style.display = 'none';
                 positionOtherInput.value = '';
             }
+            // The lost card contact follows the position; Others starts on Office staff and can be switched
+            setStaffGroup(groupForPosition(value));
             
             const event = new Event('change', { bubbles: true });
             positionSelect.dispatchEvent(event);
@@ -439,6 +470,7 @@ document.addEventListener('DOMContentLoaded', function() {
             document.querySelectorAll('.placeholder-text').forEach(el => el.style.display = 'block');
             positionOtherInput.style.display = 'none';
             showRelationshipOther(false, '');
+            setStaffGroup('field');
 
             idPicBase64 = null;
             sigBase64 = null;
@@ -1187,6 +1219,7 @@ downloadBtn.addEventListener('click', async () => {
             firstName: firstNameInput.value.trim() || 'FIRST NAME',
             middleInitial: middleInitialInput.value.trim(),
             position: positionValue || 'SECURITY GUARD',
+            staffGroup,
             isFront: true
         };
     } else {
@@ -2024,7 +2057,17 @@ function syncEditPositionOther() {
     other.hidden = document.getElementById('edit-position').value !== 'OTHERS';
 }
 
+// Lost card contact in Edit: the card's own choice, following a changed position like the Front ID form
+let editStaffGroup = 'field';
+function setEditStaffGroup(group) {
+    editStaffGroup = group === 'office' ? 'office' : 'field';
+    showStaffGroup(document.querySelectorAll('#edit-staff-group [data-staff-group]'), document.getElementById('edit-staff-group-hint'), editStaffGroup);
+}
+document.querySelectorAll('#edit-staff-group [data-staff-group]').forEach(btn =>
+    btn.addEventListener('click', () => setEditStaffGroup(btn.dataset.staffGroup)));
+
 document.getElementById('edit-position').addEventListener('change', () => {
+    setEditStaffGroup(groupForPosition(document.getElementById('edit-position').value));
     syncEditPositionOther();
     if (!document.getElementById('edit-position-other').hidden) document.getElementById('edit-position-other').focus();
 });
@@ -2073,6 +2116,7 @@ async function openEditModal() {
         fillSelect(document.getElementById('edit-position'), positions, listed ? current : 'OTHERS');
         document.getElementById('edit-position-other').value = listed ? '' : current;
         syncEditPositionOther();
+        setEditStaffGroup(card.front.staffGroup || groupForPosition(card.front.position));
         setEditImage(document.getElementById('edit-photo'), card.idPicture);
         setEditImage(document.getElementById('edit-signature'), card.signaturePicture);
 
@@ -2141,6 +2185,7 @@ editSaveBtn.addEventListener('click', async () => {
         middleInitial: value('edit-middleInitial'),
         suffix: value('edit-suffix'),
         position: value('edit-position') === 'OTHERS' ? value('edit-position-other').trim() : value('edit-position'),
+        staffGroup: editStaffGroup,
         ...replacedImages
     };
     if (!changes.position) {
@@ -2462,6 +2507,8 @@ function fillFromWebsite(card) {
         positionOtherInput.style.display = 'block';
         positionOtherInput.value = front.positionOther;
     }
+    // The website sends an office job as Others: Office staff (HR can switch it before downloading)
+    setStaffGroup(groupForPosition(positionInput.value));
     idNumberInput.value = front.idNumber;
     idNumberInput.dispatchEvent(new Event('input', { bubbles: true }));
 

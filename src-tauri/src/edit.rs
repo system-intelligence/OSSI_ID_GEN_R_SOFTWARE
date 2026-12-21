@@ -81,6 +81,8 @@ pub fn load(state: &AppState, control_number: &str) -> Result<Value, String> {
             "middleInitial": value_text(f, "middle_initial"),
             "suffix": value_text(f, "suffix"),
             "position": value_text(f, "position"),
+            // Field / Office: the back's "if found" number (v1.6.3); an older card shows what its position suggests
+            "staffGroup": crate::staff_group(&value_text(f, "staff_group"), &value_text(f, "position")),
         },
         "back": card.back.as_ref().map(|b| json!({
             "emergencyName": value_text(b, "employee_name"),
@@ -139,6 +141,16 @@ pub fn save(state: &AppState, control_number: &str, changes: &Value) -> Result<V
     if front_values["middleInitial"].as_str().unwrap_or("").chars().count() > 3 {
         return Err("Middle initial can be at most 3 characters".into());
     }
+    // Field / Office staff: compared as the card prints it, so an older card without a saved choice isn't "changed"
+    let group_label = |group: &str| if group == crate::STAFF_OFFICE { "Office staff" } else { "Field staff" }.to_string();
+    let old_group = crate::staff_group(&value_text(f, "staff_group"), &value_text(f, "position"));
+    let new_group = crate::staff_group(
+        changes.get("staffGroup").and_then(Value::as_str).unwrap_or(old_group),
+        front_values["position"].as_str().unwrap_or(""),
+    );
+    if old_group != new_group {
+        edits.push(("Lost card contact".into(), group_label(old_group), group_label(new_group)));
+    }
     let mut back_values = Map::new();
     if let Some(b) = &card.back {
         for (key, label, column) in back_fields {
@@ -181,6 +193,7 @@ pub fn save(state: &AppState, control_number: &str, changes: &Value) -> Result<V
         "middleInitial": text(&front_values, "middleInitial"),
         "suffix": text(&front_values, "suffix"),
         "position": text(&front_values, "position"),
+        "staffGroup": new_group,
         "idPicture": id_picture.unwrap_or(card.id_picture),
         "signaturePicture": signature_picture.unwrap_or(card.signature_picture),
     });

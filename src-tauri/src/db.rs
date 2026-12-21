@@ -24,6 +24,8 @@ pub struct IdRecord<'a> {
     pub relationship: &'a str,
     pub contact: &'a str,
     pub control_number: &'a str,
+    // "field" or "office" (front only, v1.6.3): which "if found, please contact" number the back prints
+    pub staff_group: &'a str,
     // Generated SVG, relative to the ID/ folder, e.g. 260627ANG-0950_DELA CRUZ_JUAN/front-id.svg
     pub file_path: &'a str,
 }
@@ -115,6 +117,7 @@ impl Db {
         )?;
         add_column(&conn, "ALTER TABLE id_records ADD COLUMN relationship TEXT");
         add_column(&conn, "ALTER TABLE id_records ADD COLUMN file_path TEXT");
+        add_column(&conn, "ALTER TABLE id_records ADD COLUMN staff_group TEXT");
 
         // Every time a card side is sent to the printer. "Sent", not "printed": the app cannot see whether
         // the operator cancelled the print dialog or the printer jammed.
@@ -165,8 +168,8 @@ impl Db {
     pub fn save_id_record(&self, record_type: &str, r: &IdRecord) -> rusqlite::Result<()> {
         self.conn().execute(
             "INSERT INTO id_records
-             (type, id_number, first_name, last_name, middle_initial, suffix, position, employee_name, hire_date, city_of_birth, city_code, address1, address2, relationship, contact, is_rehire, control_number, created_at, file_path)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             (type, id_number, first_name, last_name, middle_initial, suffix, position, employee_name, hire_date, city_of_birth, city_code, address1, address2, relationship, contact, is_rehire, control_number, created_at, file_path, staff_group)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 or_null(record_type).unwrap_or("front"),
                 None::<&str>,
@@ -187,6 +190,7 @@ impl Db {
                 or_null(r.control_number),
                 now_iso(),
                 or_null(r.file_path),
+                or_null(r.staff_group),
             ],
         )?;
         Ok(())
@@ -493,7 +497,7 @@ impl Db {
         const RECORD_COLUMNS: &[&str] = &[
             "type", "id_number", "first_name", "last_name", "middle_initial", "suffix", "position", "employee_name",
             "hire_date", "city_of_birth", "city_code", "address1", "address2", "relationship", "contact", "is_rehire",
-            "created_at", "file_path",
+            "created_at", "file_path", "staff_group",
         ];
         const RESERVATION_COLUMNS: &[&str] = &[
             "prefix", "sequence", "is_rehire", "created_at", "employee_name", "hire_date", "city_of_birth", "city_code",

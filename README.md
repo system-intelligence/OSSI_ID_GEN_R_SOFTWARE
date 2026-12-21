@@ -98,17 +98,20 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
-## "If found, please contact" number (v1.6.3)
+## Lost card contact: Field staff or Office staff (v1.6.3, switch in v1.6.4)
 
-The back of the card prints the number for the person's group, from the position on the Front ID:
+The back's *if found, please contact* number depends on the **Lost card contact** switch under Position on
+the Front ID:
 
-| Position | Number |
-|---|---|
-| Security Guard, Security Officer (field staff) | +63 927-430-1483 |
-| Information Technology, Others (office staff) | +63 917-567-9888 |
+| Switch | Number on the back | Picked by itself for |
+|---|---|---|
+| **Field staff** | +63 927-430-1483 | Security Guard, Security Officer |
+| **Office staff** | +63 917-567-9888 | Information Technology, Others |
 
-Make the Front ID first, as always: the back takes the position from it. To change a card already made,
-use **Edit** (it remakes both sides) and print it again.
+It changes by itself when the position changes; **press the other side** when it doesn't fit, for example
+an Others position that is field work (Shift-in-Charge). The line under the switch shows the number the
+back will print. Make the Front ID first, as always: the back takes the choice from it. To change a card
+already made, use **Edit** (same switch; it remakes both sides) and print it again.
 
 ## Long names and Relationship: Others (v1.6.2)
 
