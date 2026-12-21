@@ -98,6 +98,18 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## "If found, please contact" number (v1.6.3)
+
+The back of the card prints the number for the person's group, from the position on the Front ID:
+
+| Position | Number |
+|---|---|
+| Security Guard, Security Officer (field staff) | +63 927-430-1483 |
+| Information Technology, Others (office staff) | +63 917-567-9888 |
+
+Make the Front ID first, as always: the back takes the position from it. To change a card already made,
+use **Edit** (it remakes both sides) and print it again.
+
 ## Long names and Relationship: Others (v1.6.2)
 
 - **A long name gets smaller instead of losing letters.** Names, position and ID number on the front, and

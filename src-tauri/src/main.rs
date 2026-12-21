@@ -155,6 +155,19 @@ fn normalize_id_number(raw: &str) -> Result<String, String> {
     Ok(id)
 }
 
+// "If found, please contact" on the back (the owner, 2026-12-21): field staff's cards one number, office staff's
+// another. Field staff are the guard ranks on the front; every other position (IT, Others) is office staff.
+const FIELD_FOUND_CONTACT: &str = "+63 927-430-1483";
+const OFFICE_FOUND_CONTACT: &str = "+63 917-567-9888";
+
+fn found_contact_for(position: &str) -> &'static str {
+    match position.trim().to_uppercase().as_str() {
+        // An unknown position (a card made before positions were saved) keeps the number every card had
+        "SECURITY GUARD" | "SECURITY OFFICER" | "" => FIELD_FOUND_CONTACT,
+        _ => OFFICE_FOUND_CONTACT,
+    }
+}
+
 fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
     let db = &state.db;
     let err = |e: rusqlite::Error| e.to_string();
@@ -227,6 +240,12 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
             return Err("Download the Front ID first - the back is filed under its ID number".into());
         }
         let authorized_signature = load_authorized_signature(state)?;
+        // The front is made first and keeps the position (Edit regenerates the front before the back too)
+        let position = db
+            .latest_card_record(control_number, "front")
+            .map_err(err)?
+            .and_then(|front| front.get("position").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_default();
         let (address1, address2) = (text(data, "addressLine1"), text(data, "addressLine2"));
         folder = format!("{control_number}_{}_{}", text(data, "surname"), text(data, "firstName"));
         file_name = "back-id.svg";
@@ -255,6 +274,7 @@ fn generate_card(state: &AppState, data: &Value) -> Result<Value, String> {
             ("{{ADDRESS_LINE2}}", xml_text(address2)),
             ("{{CONTACT_NO}}", xml_text(&format_contact_number(text(data, "contact")))),
             ("{{AUTHORIZED_SIGNATURE}}", authorized_signature),
+            ("{{FOUND_CONTACT}}", found_contact_for(&position).to_string()),
             // QR of the card's ID number, so scanning it identifies the employee record
             ("{{QR_CODE}}", qr::qr_svg_path(control_number, qr::QR_X, qr::QR_Y, qr::QR_SIZE)?),
         ];
@@ -943,6 +963,17 @@ mod tests {
     }
 
     #[test]
+    fn field_staff_and_office_staff_have_their_own_if_found_number() {
+        assert_eq!(found_contact_for("SECURITY GUARD"), "+63 927-430-1483");
+        assert_eq!(found_contact_for("Security Officer "), "+63 927-430-1483");
+        assert_eq!(found_contact_for("INFORMATION TECHNOLOGY"), "+63 917-567-9888");
+        assert_eq!(found_contact_for("HR OFFICER"), "+63 917-567-9888"); // Others, with its title
+        assert_eq!(found_contact_for(""), "+63 927-430-1483", "an old card without a position keeps the old number");
+        let template = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("templates").join("back-id.svg")).unwrap();
+        assert!(template.contains("{{FOUND_CONTACT}}") && !template.contains("927-430-1483"), "the number comes from the app, not the template");
+    }
+
+    #[test]
     fn form_text_is_escaped_for_svg() {
         assert_eq!(xml_text("Bldg A & B <2F>"), "Bldg A &amp; B &lt;2F&gt;");
         assert_eq!(xml_text("JUAN DELA CRUZ"), "JUAN DELA CRUZ");
@@ -966,6 +997,7 @@ mod tests {
             ("{{ADDRESS}}", "123 Rizal St, Brgy. Baesa,"),
             ("{{ADDRESS_LINE2}}", "Quezon City"),
             ("{{CONTACT_NO}}", "+63 917-123-4567"),
+            ("{{FOUND_CONTACT}}", FIELD_FOUND_CONTACT),
         ];
         // Long text, to see it get smaller instead of running off the card (v1.6.2)
         let long = [
@@ -978,6 +1010,7 @@ mod tests {
             ("{{ADDRESS}}", "123 Rizal St, Brgy. Baesa,"),
             ("{{ADDRESS_LINE2}}", "Quezon City"),
             ("{{CONTACT_NO}}", "+63 917-123-4567"),
+            ("{{FOUND_CONTACT}}", OFFICE_FOUND_CONTACT),
         ];
         for (prefix, sample) in [("", usual), ("long-", long)] {
             for name in ["front-id.svg", "back-id.svg"] {

@@ -1,6 +1,6 @@
 [package]
 name = "ossi-id-generator"
-version = "1.6.2"
+version = "1.6.3"
 description = "ID Card Generator (Tauri/Rust version)"
 authors = ["ID Card Team"]
 edition = "2021"
