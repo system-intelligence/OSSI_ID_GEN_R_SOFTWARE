@@ -98,6 +98,20 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## Signatures from a file, a scan or a photo (v1.6.1)
+
+Any signature picture can be uploaded, not only the one from the website: one downloaded from an online
+signature tool, a scan, or a phone photo of a signature on paper. When the card is made, the app cleans it:
+
+- **The background disappears**, white or grey paper alike, so it never covers the line on the card.
+- **The empty space around it is trimmed**, so the signature fills its place instead of coming out small.
+- The ink is printed in one dark colour (the same as the website's), with smooth edges.
+
+The uploaded file itself isn't changed. A picture with no clear ink (blank) is used as it is. For the
+cleanest result, use a signature on plain paper with even light, or have the employee draw it on the
+website (Account Settings → My signature). Windows shows a see-through picture's background as white in
+File Explorer; that isn't a white background.
+
 ## Scanning an ID card's QR code
 
 The QR on the back of each ID holds its ID number. **Records → Scan QR** opens the camera, reads the QR
