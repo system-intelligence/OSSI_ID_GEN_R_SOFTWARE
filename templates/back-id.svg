@@ -6,14 +6,14 @@
   <text x="130" y="185" font-family="Arial" font-size="97" fill="#221F20" font-weight="bold">IN CASE OF EMERGENCY, PLS. NOTIFY</text>
 
   <text x="130" y="370" font-family="Arial" font-size="97" fill="#221F20" font-weight="bold">NAME:</text>
-  <text x="503" y="370" font-family="Arial" font-size="97" fill="#221F20">{{NAME}}</text>
+  <text x="503" y="370" font-family="Arial" font-size="97" fill="#221F20" data-fit-width="1492">{{NAME}}</text>
 
   <text x="130" y="520" font-family="Arial" font-size="97" fill="#221F20" font-weight="bold">RELATIONSHIP:</text>
-  <text x="935" y="520" font-family="Arial" font-size="97" fill="#221F20">{{RELATIONSHIP}}</text>
+  <text x="935" y="520" font-family="Arial" font-size="97" fill="#221F20" data-fit-width="1060">{{RELATIONSHIP}}</text>
 
   <text x="130" y="670" font-family="Arial" font-size="97" fill="#221F20" font-weight="bold">ADDRESS:</text>
-  <text x="683" y="670" font-family="Arial" font-size="97" fill="#221F20">{{ADDRESS}}</text>
-  <text x="683" y="780" font-family="Arial" font-size="97" fill="#221F20">{{ADDRESS_LINE2}}</text>
+  <text x="683" y="670" font-family="Arial" font-size="97" fill="#221F20" data-fit-width="1312">{{ADDRESS}}</text>
+  <text x="683" y="780" font-family="Arial" font-size="97" fill="#221F20" data-fit-width="1312">{{ADDRESS_LINE2}}</text>
 
   <text x="130" y="960" font-family="Arial" font-size="97"  fill="#221F20" font-weight="bold">CONTACT NO.</text>
   <text x="857" y="968" font-family="Arial" font-size="117" fill="#221F20">{{CONTACT_NO}}</text>

@@ -6,7 +6,7 @@ Read this first, on any machine. It's this project's memory: what the app is, th
 
 A Windows desktop app that makes **OSSI (Oriental Sentinel Services Inc.) employee ID cards**, front and back, as SVG files opened in **CorelDRAW** and printed on the office's card printer. A Rust port (2026-09-29) of an older Electron app: same screens, Rust back end on **Tauri 2**.
 
-- **Version:** 1.6.1 (2026-12-21), in `src-tauri/Cargo.toml` (and the installer's name). Each release is one commit titled `vX.Y.Z: what changed`.
+- **Version:** 1.6.2 (2026-12-21), in `src-tauri/Cargo.toml` (and the installer's name). Each release is one commit titled `vX.Y.Z: what changed`.
 - **Git:** `origin` = `github.com/system-intelligence/OSSI_ID_GEN_R_SOFTWARE`, branch `main` (the only one; tag `v1.4.2-full`). The owner commits and pushes; give them a one-line description in a single pair of double quotes, with no double quotes inside.
 - **Where it lives:** `C:\Users\IT\Documents\OSSI_ID_GEN_R_SOFTWARE` on the office PC. The website (OSSI Workforce System) is a separate project in `C:\Users\IT\Herd\ossi_official_site`, with its own `CLAUDE.md`.
 
@@ -19,7 +19,7 @@ A Windows desktop app that makes **OSSI (Oriental Sentinel Services Inc.) employ
 | `src-tauri/src/main.rs` | Tauri commands (what the screens call) |
 | `db.rs` | SQLite (`rusqlite`, bundled): employee records, card history, print log |
 | `edit.rs` | Correcting a saved card (Edit): history from → to, regenerates in place |
-| `format.rs`, `textfit.rs` | Card text: cleaning and fitting; `rustybuzz` measures centred text with the installed fonts so it's written left-anchored (CorelDRAW imports that exactly) |
+| `format.rs`, `textfit.rs` | Card text: cleaning and fitting; `rustybuzz` measures centred text with the installed fonts so it's written left-anchored (CorelDRAW imports that exactly); a line with `data-fit-width` in the template gets a smaller font only when it's wider than that (`fit_text_to_width`, v1.6.2), and `data-fit-cap` keeps a name in the middle of its bar |
 | `images.rs` | Crops and pads the photo and signatures to their boxes (CorelDRAW ignores `preserveAspectRatio`); cleans the employee's signature first (`clean_signature`, v1.6.1: paper see-through, empty space trimmed) |
 | `qr.rs` | The QR on the back (the ID number), drawn as an SVG path |
 | `printer.rs` | Finds the card printer (Smart 51 / "S21" setup) |
@@ -59,6 +59,8 @@ The website's HR makes the file (**ID card → Prepare ID card file** on the emp
 - **CorelDRAW is the real target, not the browser:** it ignores `preserveAspectRatio` and places centred text differently, so images are cropped to their boxes and text is measured and written left-anchored (v1.0, 2026-10-01).
 - **Laptop webcams are blurry:** the QR reader takes a full-resolution centre crop at 1080p with autofocus, then zoom and sharpen passes (v1.4.1, v1.4.2). Test scanning with a real laptop camera, not only a phone.
 - **A nested, old git folder exists at `src-tauri/.git`** (one commit, "ID Card - printer S21 setup", from before the port was finished). The real repository is the project root. Run git from the root, never `git -C src-tauri`; ask the owner before deleting it.
+- **Text on the card never runs off its edge (the owner, 2026-12-21: a long first name lost its letters):** every field line in `templates/*.svg` carries `data-fit-width` (names, position and ID number 1945 of the card's 2125; the back's fields from where they start to 130 from the right edge). A new text field gets one too. Never shrink every name to the longest one's size: usual names keep the design's size. Check with `OSSI_TEXTFIT_OUT=<folder> cargo test textfit_comparison -- --ignored`, which writes usual and `long-` sample cards.
+- **Relationship has Others (v1.6.2):** the words HR types (24 characters) are what's printed and saved, on the Back ID, in Edit and from the website's file (which may now send words not on the list; the website has the same Others). Keep the list the same on both sides (`PrepareIdCardFile::RELATIONSHIPS` on the website).
 - **An uploaded signature is cleaned here too, not only on the website (the owner, 2026-12-21):** a signature downloaded from an online tool came out small, its empty space shrinking the ink. `clean_signature` measures the paper's own shade (a photo's paper is grey) and the ink's darkness, makes the paper see-through, trims to the ink with a margin (lone specks ignored) and prints one ink colour, like the website's `TransparentSignature`. Cleaning twice gives the same result (Edit regenerates a saved card). Only the employee's signature, never `VP-SIGNATURE.png`. Windows draws a see-through PNG's background as white in File Explorer: check a picture's corner alpha before calling it "not transparent".
 - Escape every form value written into the SVG (added 2026-10-01): an `&` or `<` in a name would break the file.
 

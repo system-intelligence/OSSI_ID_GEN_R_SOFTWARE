@@ -60,6 +60,8 @@ const backSuffixInput = document.getElementById('back-suffix');
 const backAddress1Input = document.getElementById('back-address1');
 const backAddress2Input = document.getElementById('back-address2');
 const backRelationshipInput = document.getElementById('back-relationship');
+// "Please specify" box under Relationship, shown only when Others is chosen (v1.6.2)
+const backRelationshipOtherInput = document.getElementById('back-relationship-other');
 const backContactInput = document.getElementById('back-contact');
 // Employee's ID number, pasted from the employee ID system (stored as control_number, as before)
 const idNumberInput = document.getElementById('idNumber');
@@ -265,6 +267,8 @@ document.addEventListener('DOMContentLoaded', function() {
             backRelationshipTrigger.querySelector('.select-text').textContent = this.textContent;
             backRelationshipWrapper.classList.remove('open');
             backRelationshipChevron.classList.remove('rotate');
+            showRelationshipOther(this.dataset.value === 'OTHERS', '');
+            if (this.dataset.value === 'OTHERS') backRelationshipOtherInput.focus();
 
             const event = new Event('change', { bubbles: true });
             backRelationshipInput.dispatchEvent(event);
@@ -434,7 +438,8 @@ document.addEventListener('DOMContentLoaded', function() {
             [preview, sigPreview].forEach(img => img.style.display = 'none');
             document.querySelectorAll('.placeholder-text').forEach(el => el.style.display = 'block');
             positionOtherInput.style.display = 'none';
-            
+            showRelationshipOther(false, '');
+
             idPicBase64 = null;
             sigBase64 = null;
             dataUpdated = false;
@@ -1207,6 +1212,17 @@ downloadBtn.addEventListener('click', async () => {
             return;
         }
 
+        const relationshipValue = backRelationshipInput.value === 'OTHERS'
+            ? backRelationshipOtherInput.value.trim()
+            : backRelationshipInput.value.trim();
+        if (backRelationshipInput.value === 'OTHERS' && !relationshipValue) {
+            status.innerHTML = '<i class="fas fa-exclamation-circle"></i> <span id="status-text">Please specify the relationship (you chose Others).</span>';
+            status.className = 'status error';
+            backRelationshipOtherInput.focus();
+            downloadBtn.disabled = false;
+            return;
+        }
+
         const frontLastName = lastNameInput.value.trim() || 'LAST NAME';
         const frontFirstName = firstNameInput.value.trim() || 'FIRST NAME';
         
@@ -1219,7 +1235,7 @@ downloadBtn.addEventListener('click', async () => {
             ].filter(Boolean).join(' ')).trim() || 'FULL NAME',
             addressLine1: backAddress1Input.value.trim() || '',
             addressLine2: backAddress2Input.value.trim() || '',
-            relationship: backRelationshipInput.value.trim() || 'RELATIONSHIP',
+            relationship: relationshipValue || 'RELATIONSHIP',
             contact: getContactNumber() || 'PHONE NUMBER',
             surname: frontLastName,
             firstName: frontFirstName,
@@ -2013,6 +2029,17 @@ document.getElementById('edit-position').addEventListener('change', () => {
     if (!document.getElementById('edit-position-other').hidden) document.getElementById('edit-position-other').focus();
 });
 
+// "Please specify" box under Relationship, only when Others is chosen
+function syncEditRelationshipOther() {
+    document.getElementById('edit-relationship-other').hidden = document.getElementById('edit-relationship').value !== 'OTHERS';
+}
+
+document.getElementById('edit-relationship').addEventListener('change', () => {
+    syncEditRelationshipOther();
+    const other = document.getElementById('edit-relationship-other');
+    if (!other.hidden) other.focus();
+});
+
 function setEditImage(img, dataUrl) {
     img.src = dataUrl || '';
     img.parentElement.classList.toggle('empty', !dataUrl);
@@ -2055,10 +2082,14 @@ async function openEditModal() {
             for (const key of ['emergencyName', 'contact', 'address1', 'address2']) {
                 document.getElementById('edit-' + key).value = card.back[key] || '';
             }
-            fillSelect(document.getElementById('edit-relationship'),
-                [...document.querySelectorAll('#back-relationship option')]
-                    .filter(o => o.value).map(o => ({ value: o.value, label: o.textContent.trim() })),
-                card.back.relationship);
+            // Same list as the Back ID form; one not on it shows as Others + its own words, like Position
+            const relationships = [...document.querySelectorAll('#back-relationship option')]
+                .filter(o => o.value).map(o => ({ value: o.value, label: o.textContent.trim() }));
+            const relationship = card.back.relationship || '';
+            const listedRelationship = !relationship || relationships.some(r => r.value === relationship && r.value !== 'OTHERS');
+            fillSelect(document.getElementById('edit-relationship'), relationships, listedRelationship ? relationship : 'OTHERS');
+            document.getElementById('edit-relationship-other').value = listedRelationship ? '' : relationship;
+            syncEditRelationshipOther();
         }
         editModal.style.display = 'flex';
         document.getElementById('edit-lastName').focus();
@@ -2118,9 +2149,15 @@ editSaveBtn.addEventListener('click', async () => {
         return;
     }
     if (editingCard.back) {
+        const relationship = value('edit-relationship') === 'OTHERS' ? value('edit-relationship-other').trim() : value('edit-relationship');
+        if (value('edit-relationship') === 'OTHERS' && !relationship) {
+            document.getElementById('editError').textContent = 'Please specify the relationship.';
+            document.getElementById('edit-relationship-other').focus();
+            return;
+        }
         Object.assign(changes, {
             emergencyName: value('edit-emergencyName'),
-            relationship: value('edit-relationship'),
+            relationship,
             address1: value('edit-address1'),
             address2: value('edit-address2'),
             contact: value('edit-contact')
@@ -2380,6 +2417,19 @@ function closeWebsiteModal() {
     websitePassword.value = '';
 }
 
+// Shows or hides the "Please specify relationship" box, with its text
+function showRelationshipOther(shown, text) {
+    backRelationshipOtherInput.style.display = shown ? 'block' : 'none';
+    backRelationshipOtherInput.value = shown ? text : '';
+}
+
+// The relationship on the Back ID form: one of the list, or Others with its own words (e.g. Stepmother)
+function setRelationship(value) {
+    const listed = !value || Array.from(backRelationshipInput.options).some(o => o.value === value && o.value !== 'OTHERS');
+    setCustomSelect(backRelationshipInput, listed ? value : 'OTHERS');
+    showRelationshipOther(!listed, listed ? '' : value);
+}
+
 // A custom dropdown: the hidden <select>, the shown text, and which option looks chosen
 function setCustomSelect(select, value) {
     const known = Array.from(select.options).some(option => option.value === value);
@@ -2420,7 +2470,7 @@ function fillFromWebsite(card) {
     backSurnameInput.value = back.surname;
     const backSuffix = { 'JR.': ' Jr.', 'SR.': ' Sr.' }[back.suffix] ?? (back.suffix ? ' ' + back.suffix : '');
     setCustomSelect(backSuffixInput, backSuffix);
-    setCustomSelect(backRelationshipInput, back.relationship);
+    setRelationship(back.relationship);
     if (back.contact) {
         const type = isValidMobileInput(back.contact) ? 'mobile' : 'landline';
         setPhoneType(type);

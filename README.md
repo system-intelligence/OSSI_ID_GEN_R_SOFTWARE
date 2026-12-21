@@ -98,6 +98,16 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## Long names and Relationship: Others (v1.6.2)
+
+- **A long name gets smaller instead of losing letters.** Names, position and ID number on the front, and
+  the name, relationship and address on the back, keep their usual size; only a line too long for the card
+  is printed in a smaller font, just enough to fit, and a name stays in the middle of its blue bar.
+- **Relationship to Employee → Others** shows a *Please specify relationship* box (up to 24 characters,
+  e.g. Stepmother, Godparent). Those words are printed on the card. Edit has the same choice, and a website
+  file with a relationship not on the list opens on Others with its words (the website's Prepare ID card
+  file has Others too).
+
 ## Signatures from a file, a scan or a photo (v1.6.1)
 
 Any signature picture can be uploaded, not only the one from the website: one downloaded from an online

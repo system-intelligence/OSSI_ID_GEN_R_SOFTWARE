@@ -24,13 +24,15 @@
 
   <!-- Control number -->
   <text x="1062.5" y="1855" font-family="Windsor BT"
-        font-size="140" fill="#221F20" text-anchor="middle">{{CONTROL_NUMBER}}</text>
+        font-size="140" fill="#221F20" data-fit-width="1945" text-anchor="middle">{{CONTROL_NUMBER}}</text>
 
-<!-- LAST NAME block: baseline = bar center + half cap height (160 x 0.711 x 1.25 / 2) -->
+<!-- LAST NAME block: baseline = bar center + half cap height (160 x 0.711 x 1.25 / 2).
+     data-fit-width: a longer name gets a smaller font instead of running off the card, and data-fit-cap
+     (Windsor BT's capital height) keeps it in the middle of the bar (textfit.rs, v1.6.2) -->
 <rect x="0" y="1900" width="2125" height="305" fill="#0000b8"/>
 <g transform="translate(0,1942) scale(1,1.25)">
   <text x="1062.5" y="145" font-family="Windsor BT"
-        font-size="160" fill="#ffffff" text-anchor="middle">{{LAST_NAME}}</text>
+        font-size="160" fill="#ffffff" data-fit-width="1945" data-fit-cap="0.711" text-anchor="middle">{{LAST_NAME}}</text>
 </g>
 
 
@@ -38,14 +40,14 @@
 <rect x="0" y="2295" width="2125" height="273" fill="#0000b8"/>
 <g transform="translate(0,1942) scale(1,1.25)">
   <text x="1062.5" y="448.5" font-family="Windsor BT"
-        font-size="160" fill="#ffffff" text-anchor="middle">{{FIRST_NAME}}</text>
+        font-size="160" fill="#ffffff" data-fit-width="1945" data-fit-cap="0.711" text-anchor="middle">{{FIRST_NAME}}</text>
 </g>
 
 
 <!-- Position + Subtext -->
 <g transform="scale(1,1.4)">
   <text x="1062.5" y="1987" font-family="Windsor BT"
-        font-size="107" fill="#221F20" text-anchor="middle">{{POSITION}}</text>
+        font-size="107" fill="#221F20" data-fit-width="1945" text-anchor="middle">{{POSITION}}</text>
 </g>
 
 

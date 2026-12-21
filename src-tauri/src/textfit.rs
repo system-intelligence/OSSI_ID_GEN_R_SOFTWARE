@@ -193,9 +193,70 @@ where
     out
 }
 
-// The real thing: measured with the fonts installed on this PC
+// Long text gets smaller instead of running off the card (v1.6.2, the owner 2026-12-21: a long first name lost
+// its letters at the card's edges). A <text> with data-fit-width="N" may be at most N units wide: when it's
+// wider, its font-size is lowered just enough, so short text keeps the design's size. The attribute is removed
+// either way. Runs before the centring, which then measures the new size. A font that can't be measured is
+// estimated (0.65 em a character, wide enough for capitals), so a missing font never lets text run off.
+pub fn fit_text_to_width<F>(svg: &str, measure_fn: F) -> String
+where
+    F: Fn(&str, bool, f64, f64, &str) -> Option<f64>,
+{
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<text") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let Some(tag_end) = after.find('>') else {
+            out.push_str(after);
+            return out;
+        };
+        let tag = &after[..tag_end + 1];
+        let body = &after[tag_end + 1..];
+        let content = body.find("</text>").map(|end| &body[..end]).unwrap_or("");
+        let new_tag = match attr(tag, "data-fit-width").and_then(|w| w.trim().parse::<f64>().ok()) {
+            Some(max_width) => {
+                let fitted = (|| {
+                    let size: f64 = attr(tag, "font-size")?.trim().parse().ok()?;
+                    let family = attr(tag, "font-family").unwrap_or("");
+                    let bold = matches!(attr(tag, "font-weight"), Some("bold" | "bolder" | "600" | "700" | "800" | "900"));
+                    let spacing: f64 = attr(tag, "letter-spacing").and_then(|s| s.trim().parse().ok()).unwrap_or(0.0);
+                    let text = decode_entities(&collapse_spaces(content));
+                    if text.is_empty() || content.contains('<') {
+                        return None;
+                    }
+                    let width = measure_fn(family, bold, size, spacing, &text)
+                        .unwrap_or_else(|| text.chars().count() as f64 * (size * 0.65 + spacing));
+                    if width <= max_width {
+                        return None;
+                    }
+                    // Rounded down, so the line is never a hair too wide
+                    let smaller = (size * max_width / width * 100.0).floor() / 100.0;
+                    let mut fitted = set_attr(tag, "font-size", &format!("{smaller}"));
+                    // data-fit-cap="0.711" (the font's capital height in em): the line is centred in a bar, so it
+                    // moves up by half the height its capitals lost and stays in the middle of the bar
+                    if let (Some(cap), Some(y)) = (
+                        attr(tag, "data-fit-cap").and_then(|c| c.trim().parse::<f64>().ok()),
+                        attr(tag, "y").and_then(|y| y.trim().parse::<f64>().ok()),
+                    ) {
+                        fitted = set_attr(&fitted, "y", &format!("{:.2}", y - cap * (size - smaller) / 2.0));
+                    }
+                    Some(fitted)
+                })();
+                remove_attr(&remove_attr(&fitted.unwrap_or_else(|| tag.to_string()), "data-fit-width"), "data-fit-cap")
+            }
+            None => tag.to_string(),
+        };
+        out.push_str(&new_tag);
+        rest = body;
+    }
+    out.push_str(rest);
+    out
+}
+
+// The real thing: measured with the fonts installed on this PC. Long lines are fitted first, then centred.
 pub fn left_align_centred_text_with_installed_fonts(svg: &str) -> String {
-    left_align_centred_text(svg, measure)
+    left_align_centred_text(&fit_text_to_width(svg, measure), measure)
 }
 
 #[cfg(test)]
@@ -244,6 +305,48 @@ mod tests {
         let svg = r#"<text x="130" y="185" font-family="Arial" font-size="97">NAME:</text><text x="5" font-family="Nope" font-size="9" text-anchor="middle">X</text>"#;
         // first: not centred; second: font not found (measure returns None)
         assert_eq!(left_align_centred_text(svg, |f, _, _, _, _| if f == "Nope" { None } else { Some(1.0) }), svg);
+    }
+
+    #[test]
+    fn long_text_gets_smaller_to_fit_its_width() {
+        // 30 characters at 10 units = 300 wide, allowed 150: half the size
+        let svg = r#"<text x="1062.5" font-family="Windsor BT" font-size="160" data-fit-width="150" text-anchor="middle">ABCDEFGHIJKLMNOPQRSTUVWXYZABCD</text>"#;
+        let fitted = fit_text_to_width(svg, |_, _, size, _, text| Some(text.chars().count() as f64 * size / 16.0));
+        assert!(fitted.contains(r#"font-size="80""#), "{fitted}");
+        assert!(!fitted.contains("data-fit-width"), "{fitted}");
+    }
+
+    #[test]
+    fn a_fitted_name_stays_in_the_middle_of_its_bar() {
+        // 160 -> 80: the capitals lose 0.711 x 80 = 56.88 of height, so the baseline moves up 28.44
+        let svg = r#"<text x="1062.5" y="448.5" font-family="Windsor BT" font-size="160" data-fit-width="150" data-fit-cap="0.711" text-anchor="middle">ABCDEFGHIJKLMNOPQRSTUVWXYZABCD</text>"#;
+        let fitted = fit_text_to_width(svg, |_, _, size, _, text| Some(text.chars().count() as f64 * size / 16.0));
+        assert!(fitted.contains(r#"y="420.06""#), "{fitted}");
+        assert!(!fitted.contains("data-fit"), "{fitted}");
+    }
+
+    #[test]
+    fn short_text_keeps_the_design_size() {
+        let svg = r#"<text x="0" font-family="Arial" font-size="160" data-fit-width="1900">JUAN</text>"#;
+        assert_eq!(fit_text_to_width(svg, |_, _, _, _, _| Some(400.0)), r#"<text x="0" font-family="Arial" font-size="160">JUAN</text>"#);
+    }
+
+    #[test]
+    fn a_font_that_cannot_be_measured_is_still_kept_on_the_card() {
+        // 40 capitals at 160 estimated at 0.65 em = 4160 wide, far over 1900
+        let svg = format!(r#"<text x="0" font-family="Nope" font-size="160" data-fit-width="1900">{}</text>"#, "A".repeat(40));
+        let fitted = fit_text_to_width(&svg, |_, _, _, _, _| None);
+        let size: f64 = attr(&fitted, "font-size").unwrap().parse().unwrap();
+        assert!(size < 80.0, "{fitted}");
+    }
+
+    #[test]
+    fn fitted_text_is_then_centred_at_its_new_size() {
+        let svg = r#"<svg><text x="1000" font-family="Arial" font-size="100" data-fit-width="500" text-anchor="middle">ABCDEFGHIJ</text></svg>"#;
+        // 10 characters, 1 unit per point of size each: 1000 wide at 100, fitted to 50 -> 500 wide
+        let by_size = |_: &str, _: bool, size: f64, _: f64, text: &str| Some(text.chars().count() as f64 * size);
+        let out = left_align_centred_text(&fit_text_to_width(svg, by_size), by_size);
+        assert!(out.contains(r#"<text x="750.00""#) && out.contains(r#"font-size="50""#), "{out}");
     }
 
     #[test]

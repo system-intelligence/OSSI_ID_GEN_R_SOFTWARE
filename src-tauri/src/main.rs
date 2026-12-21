@@ -956,7 +956,7 @@ mod tests {
     fn textfit_comparison() {
         let out = std::path::PathBuf::from(std::env::var("OSSI_TEXTFIT_OUT").expect("OSSI_TEXTFIT_OUT"));
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("templates");
-        let sample = [
+        let usual = [
             ("{{CONTROL_NUMBER}}", "270223CAB-9671-RH"),
             ("{{LAST_NAME}}", "DELA CRUZ JR."),
             ("{{FIRST_NAME}}", "JUAN MIGUEL D."),
@@ -967,14 +967,28 @@ mod tests {
             ("{{ADDRESS_LINE2}}", "Quezon City"),
             ("{{CONTACT_NO}}", "+63 917-123-4567"),
         ];
-        for name in ["front-id.svg", "back-id.svg"] {
-            let mut svg = fs::read_to_string(base.join(name)).unwrap();
-            for (key, value) in sample {
-                svg = svg.replace(key, value);
+        // Long text, to see it get smaller instead of running off the card (v1.6.2)
+        let long = [
+            ("{{CONTROL_NUMBER}}", "270223CAB-9671-RH"),
+            ("{{LAST_NAME}}", "VILLANUEVA-MACAPAGAL III"),
+            ("{{FIRST_NAME}}", "MARIA CHRISTINA ALEXANDRA D."),
+            ("{{POSITION}}", "SATELLITE OPERATIONS OFFICER"),
+            ("{{NAME}}", "Ma. Concepcion Villanueva-Macapagal"),
+            ("{{RELATIONSHIP}}", "Godmother (Ninang)"),
+            ("{{ADDRESS}}", "123 Rizal St, Brgy. Baesa,"),
+            ("{{ADDRESS_LINE2}}", "Quezon City"),
+            ("{{CONTACT_NO}}", "+63 917-123-4567"),
+        ];
+        for (prefix, sample) in [("", usual), ("long-", long)] {
+            for name in ["front-id.svg", "back-id.svg"] {
+                let mut svg = fs::read_to_string(base.join(name)).unwrap();
+                for (key, value) in sample {
+                    svg = svg.replace(key, value);
+                }
+                fs::write(out.join(format!("{prefix}centred-{name}")), &svg).unwrap();
+                fs::write(out.join(format!("{prefix}textfit-{name}")), textfit::left_align_centred_text_with_installed_fonts(&svg))
+                    .unwrap();
             }
-            fs::write(out.join(format!("centred-{name}")), &svg).unwrap();
-            fs::write(out.join(format!("textfit-{name}")), textfit::left_align_centred_text_with_installed_fonts(&svg))
-                .unwrap();
         }
     }
 

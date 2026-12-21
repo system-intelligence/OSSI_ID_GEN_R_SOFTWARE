@@ -93,6 +93,8 @@ pub fn read(data: &[u8], password: &str) -> Result<WebsiteCard, String> {
     }
     card.back.address1 = limit(&card.back.address1, 29);
     card.back.address2 = limit(&card.back.address2, 29);
+    // One of the list, or HR's own words for Others (v1.6.2): as long as the form's "Please specify" box
+    card.back.relationship = limit(&card.back.relationship, 24);
     card.back.contact = contact_digits(&card.back.contact);
     Ok(card)
 }
@@ -122,7 +124,8 @@ fn clean_id_number(value: &str) -> String {
 }
 
 fn limit(value: &str, max: usize) -> String {
-    value.trim().chars().filter(|c| !c.is_control()).take(max).collect()
+    // Trimmed again after the cut, so a word cut at a space leaves no space at the end
+    value.trim().chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim_end().to_string()
 }
 
 // A PNG or JPEG data URL that really decodes, at a sane size
@@ -182,7 +185,8 @@ mod tests {
     fn cleans_what_the_form_would_refuse() {
         let json = br#"{"format":"ossi-website-id","version":1,
             "front":{"idNumber":" 261130ley-0101 <x> ","lastName":"A"},
-            "back":{"contact":"+63 917-123-4567","address1":"123456789012345678901234567890123"},
+            "back":{"contact":"+63 917-123-4567","address1":"123456789012345678901234567890123",
+                "relationship":"Godmother of the eldest daughter"},
             "idPicture":"data:text/html;base64,PGgxPg==","signaturePicture":"data:image/png;base64,not base64!"}"#;
         let card = read(&transfer::encrypt(json, "pw").unwrap(), "pw").unwrap();
         assert_eq!(card.front.id_number, "261130LEY-0101X");
@@ -190,6 +194,8 @@ mod tests {
         assert_eq!(contact_digits("0917 123 4567"), "9171234567");
         assert_eq!(contact_digits("(032) 234 5678"), "0322345678");
         assert_eq!(card.back.address1.chars().count(), 29);
+        // Others' own words, cut to the form's "Please specify" box
+        assert_eq!(card.back.relationship, "Godmother of the eldest");
         assert!(card.id_picture.is_none(), "only PNG or JPEG pictures");
         assert!(card.signature_picture.is_none(), "a picture must really decode");
     }

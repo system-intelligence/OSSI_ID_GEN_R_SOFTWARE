@@ -260,6 +260,7 @@
                                         <option value="Partner">Partner</option>
                                         <option value="Relative">Relative</option>
                                         <option value="Friend">Friend</option>
+                                        <option value="OTHERS">Others</option>
                                     </select>
                                     <div class="select-options">
                                         <div class="option" data-value="Spouse">Spouse</div>
@@ -278,8 +279,10 @@
                                         <div class="option" data-value="Partner">Partner</div>
                                         <div class="option" data-value="Relative">Relative</div>
                                         <div class="option" data-value="Friend">Friend</div>
+                                        <div class="option" data-value="OTHERS">Others</div>
                                     </div>
                                 </div>
+                                <input type="text" id="back-relationship-other" placeholder="Please specify relationship (e.g. Stepmother, Godparent)" maxlength="24" autocomplete="off">
                             </div>
                             <div class="field">
                                 <div class="label-row">
@@ -685,7 +688,11 @@
                     <div class="edit-section-title"><span class="card-chip back">Back</span> Emergency Contact</div>
                     <div class="edit-grid">
                         <div class="field span-2"><label for="edit-emergencyName">Full Name</label><input type="text" id="edit-emergencyName"></div>
-                        <div class="field"><label for="edit-relationship">Relationship</label><div class="edit-chevron"><select id="edit-relationship" class="edit-select"></select></div></div>
+                        <div class="field">
+                            <label for="edit-relationship">Relationship</label>
+                            <div class="edit-chevron"><select id="edit-relationship" class="edit-select"></select></div>
+                            <input type="text" id="edit-relationship-other" class="edit-position-other" placeholder="Please specify relationship" maxlength="24" hidden>
+                        </div>
                         <div class="field"><label for="edit-contact">Contact Number</label><input type="text" id="edit-contact" inputmode="tel"></div>
                         <div class="field"><label for="edit-address1">Address Line 1</label><input type="text" id="edit-address1" maxlength="29"><span class="field-hint">Max 29 characters</span></div>
                         <div class="field"><label for="edit-address2">Address Line 2</label><input type="text" id="edit-address2" maxlength="29"><span class="field-hint">Max 29 characters</span></div>
