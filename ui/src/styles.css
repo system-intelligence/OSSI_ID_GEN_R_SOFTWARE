@@ -1973,6 +1973,11 @@ input[type="text"]:focus {
     to { transform: rotate(360deg); }
 }
 
+.flip-notice.paper-copy-notice {
+    margin-top: 12px;
+    word-break: break-all;
+}
+
 .flip-notice.warning {
     margin-top: 12px;
     background: #fff6dd;

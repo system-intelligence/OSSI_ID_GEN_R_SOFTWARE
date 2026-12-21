@@ -6,6 +6,7 @@ mod db;
 mod edit;
 mod format;
 mod images;
+mod paper;
 mod paths;
 mod printer;
 mod qr;
@@ -436,6 +437,37 @@ fn open_card_folder(state: State<AppState>, control_number: String) -> Value {
     open_in_file_manager(&folder)
 }
 
+// Paper copy (paper.rs): a Letter PDF with the front above the back at real card size, saved in the
+// card's folder and shown in File Explorer. A copy, not a card print: nothing goes in the print log.
+fn save_paper_copy_file(state: &AppState, control_number: &str, front_jpeg: &str, back_jpeg: &str) -> Result<PathBuf, String> {
+    // Also keeps the file name to plain letters, digits and dashes
+    let control_number = &normalize_id_number(control_number)?;
+    let folder = find_card_file(state, control_number, "front", "front-id.svg")
+        .and_then(|file| file.parent().map(Path::to_path_buf))
+        .ok_or("Card folder not found in the ID folder")?;
+    if find_card_file(state, control_number, "back", "back-id.svg").is_none() {
+        return Err("Generate the back ID first: the paper copy has both sides".into());
+    }
+    let decode = |data: &str| BASE64.decode(data.trim()).map_err(|_| "The card picture could not be read".to_string());
+    let front = paper::Jpeg::read(decode(front_jpeg)?)?;
+    let back = paper::Jpeg::read(decode(back_jpeg)?)?;
+    let path = folder.join(format!("{control_number}-paper-copy-letter.pdf"));
+    fs::write(&path, paper::letter_pdf(&front, &back)).map_err(|e| format!("Could not save the paper copy: {e}"))?;
+    Ok(path)
+}
+
+#[tauri::command]
+fn save_paper_copy(state: State<AppState>, control_number: String, front_jpeg: String, back_jpeg: String) -> Value {
+    match save_paper_copy_file(&state, &control_number, &front_jpeg, &back_jpeg) {
+        Ok(path) => {
+            #[cfg(windows)]
+            let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+            json!({ "success": true, "path": path.display().to_string() })
+        }
+        Err(error) => json!({ "success": false, "error": error }),
+    }
+}
+
 fn open_in_file_manager(folder: &Path) -> Value {
     #[cfg(windows)]
     let opener = "explorer";
@@ -690,6 +722,7 @@ fn main() {
             generate_svg,
             get_card_preview,
             open_card_folder,
+            save_paper_copy,
             get_printer_status,
             log_print,
             get_print_history,

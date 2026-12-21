@@ -12,6 +12,7 @@ const ipcRenderer = {
             case 'generate-svg': return invoke('generate_svg', { data: args[0] });
             case 'get-card-preview': return invoke('get_card_preview', { controlNumber: args[0] });
             case 'open-card-folder': return invoke('open_card_folder', { controlNumber: args[0] });
+            case 'save-paper-copy': return invoke('save_paper_copy', { controlNumber: args[0], frontJpeg: args[1], backJpeg: args[2] });
             case 'get-printer-status': return invoke('get_printer_status');
             case 'log-print': return invoke('log_print', { controlNumber: args[0], side: args[1], reason: args[2] ?? null, printer: args[3] ?? null });
             case 'get-print-history': return invoke('get_print_history', { controlNumber: args[0] });
@@ -1648,6 +1649,7 @@ const previewFolderBtn = document.getElementById('previewFolderBtn');
 const printFrontBtn = document.getElementById('printFrontBtn');
 const printBackBtn = document.getElementById('printBackBtn');
 const printBothBtn = document.getElementById('printBothBtn');
+const paperCopyBtn = document.getElementById('paperCopyBtn');
 let previewControlNumber = '';
 let previewCards = { front: null, back: null };
 
@@ -1656,7 +1658,9 @@ function resetPreviewPrinting(cards) {
     printFrontBtn.disabled = !cards.front;
     printBackBtn.disabled = !cards.back;
     printBothBtn.disabled = !(cards.front && cards.back);
+    paperCopyBtn.disabled = !(cards.front && cards.back);
     showPrintWarning('');
+    showPaperCopyNotice('');
 }
 
 function setPreviewFrame(frame, state, side) {
@@ -1772,6 +1776,55 @@ printFrontBtn.addEventListener('click', () => {
 });
 printBackBtn.addEventListener('click', () => {
     if (previewCards.back) printFromPreview([{ side: 'back', svg: previewCards.back }]);
+});
+
+// ---------- Paper copy (PDF): front above back on Letter, each at real card size (src-tauri/src/paper.rs) ----------
+// Each saved SVG is drawn by this window (the same picture as the preview, with the installed fonts) at
+// 600 dots per inch, as a JPEG; the app places both on the page. Not a card print: nothing is logged.
+
+const PAPER_COPY_DPI = 600;
+
+function showPaperCopyNotice(text) {
+    document.getElementById('paperCopyNoticeText').textContent = text;
+    document.getElementById('paperCopyNotice').hidden = !text;
+}
+
+function cardToJpeg(svgDataUrl) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(2.125 * PAPER_COPY_DPI);
+            canvas.height = Math.round(3.375 * PAPER_COPY_DPI);
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.95).split(',')[1]);
+        };
+        img.onerror = () => reject(new Error('The card picture could not be drawn'));
+        img.src = svgDataUrl;
+    });
+}
+
+paperCopyBtn.addEventListener('click', async () => {
+    if (!(previewCards.front && previewCards.back)) return;
+    const label = paperCopyBtn.innerHTML;
+    paperCopyBtn.disabled = true;
+    paperCopyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+    showPrintWarning('');
+    try {
+        const [front, back] = await Promise.all([cardToJpeg(previewCards.front), cardToJpeg(previewCards.back)]);
+        const result = await ipcRenderer.invoke('save-paper-copy', previewControlNumber, front, back);
+        if (!result.success) throw new Error(result.error);
+        showPaperCopyNotice(`Paper copy saved (shown in File Explorer): ${result.path}. Print it at Actual size (100%) on Letter paper.`);
+    } catch (err) {
+        showPaperCopyNotice('');
+        showPrintWarning(`Paper copy not saved: ${err.message || err}`);
+    } finally {
+        paperCopyBtn.innerHTML = label;
+        paperCopyBtn.disabled = !(previewCards.front && previewCards.back);
+    }
 });
 
 // ---------- Scan an ID card's QR code (camera) ----------

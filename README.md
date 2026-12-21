@@ -98,6 +98,19 @@ to use. The test `website::tests::opens_a_file_made_by_the_website` opens a file
 made (`tests/website-id-card.ossi`, sample data, password `sample pass 1`), so the two sides can't drift
 apart unnoticed. Delete the downloaded file once the card is made.
 
+## Paper copy (PDF) on Letter bond (v1.6.5)
+
+In **Records → View**, **Paper copy (PDF)** saves one Letter page (short bond, 8.5 × 11 in) with the
+**front above the back**, each at the card's **real size** (2.125 × 3.375 in) with a thin, faint border to
+cut along. It is saved in the card's folder as `<ID number>-paper-copy-letter.pdf` and shown in File
+Explorer. Use it for the 201 file, a copy to send, or a paper ID while the plastic card is being made.
+
+- **Print it at Actual size / 100%**, never *Fit to page* (that changes the card's size). The page says so
+  at the bottom.
+- It is **a copy, not a card print**: nothing goes in the print history or the print log, and pressing it
+  again replaces the file. Both sides must be made first.
+- The pictures are drawn at 600 dots per inch from the saved SVGs, the same picture as the preview.
+
 ## Lost card contact: Field staff or Office staff (v1.6.3, switch in v1.6.4)
 
 The back's *if found, please contact* number depends on the **Lost card contact** switch under Position on

@@ -571,6 +571,10 @@
                 <i class="fas fa-exclamation-triangle"></i>
                 <span id="printWarningText"></span>
             </div>
+            <div class="flip-notice paper-copy-notice" id="paperCopyNotice" hidden>
+                <i class="fas fa-file-pdf"></i>
+                <span id="paperCopyNoticeText"></span>
+            </div>
             <div class="preview-footer">
                 <span class="preview-note"><i class="fas fa-info-circle"></i> Showing the saved SVG files.</span>
                 <div class="preview-actions">
@@ -582,6 +586,9 @@
                     </span>
                     <button class="modal-btn modal-btn-cancel" id="previewFolderBtn">
                         <i class="fas fa-folder-open"></i> Open Folder
+                    </button>
+                    <button class="modal-btn modal-btn-cancel" id="paperCopyBtn" title="Save a PDF on Letter (short bond) paper: front above back, each at the card's real size with a faint border to cut along. Not a card print: nothing goes in the print log.">
+                        <i class="fas fa-file-pdf"></i> Paper copy (PDF)
                     </button>
                     <button class="modal-btn print-side-btn" id="printFrontBtn" title="Print only the front">
                         <i class="fas fa-print"></i> Front only
