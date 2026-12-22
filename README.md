@@ -118,8 +118,8 @@ In **Records → View**, **Paper copy (PDF)** saves one Letter page (short bond,
 cut along. It is saved in the card's folder as `<ID number>-paper-copy-letter.pdf` and shown in File
 Explorer. Use it for the 201 file, a copy to send, or a paper ID while the plastic card is being made.
 
-- **Print it at Actual size / 100%**, never *Fit to page* (that changes the card's size). The page says so
-  at the bottom.
+- **Print it at Actual size / 100%**, never *Fit to page* (that changes the card's size). The app says so
+  when the file is saved; the page itself holds only the two cards (v1.6.8 dropped the note at its foot).
 - It is **a copy, not a card print**: nothing goes in the print history or the print log, and pressing it
   again replaces the file. Both sides must be made first.
 - The pictures are drawn at 600 dots per inch from the saved SVGs, the same picture as the preview.

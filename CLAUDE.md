@@ -6,7 +6,7 @@ Read this first, on any machine. It's this project's memory: what the app is, th
 
 A Windows desktop app that makes **OSSI (Oriental Sentinel Services Inc.) employee ID cards**, front and back, as SVG files opened in **CorelDRAW** and printed on the office's card printer. A Rust port (2026-09-29) of an older Electron app: same screens, Rust back end on **Tauri 2**.
 
-- **Version:** 1.6.7 (2026-12-21), in `src-tauri/Cargo.toml` (and the installer's name). Each release is one commit titled `vX.Y.Z: what changed`.
+- **Version:** 1.6.8 (2026-12-22), in `src-tauri/Cargo.toml` (and the installer's name). Each release is one commit titled `vX.Y.Z: what changed`.
 - **Git:** `origin` = `github.com/system-intelligence/OSSI_ID_GEN_R_SOFTWARE`, branch `main` (the only one; tag `v1.4.2-full`). The owner commits and pushes; give them a one-line description in a single pair of double quotes, with no double quotes inside.
 - **Where it lives:** `C:\Users\IT\Documents\OSSI_ID_GEN_R_SOFTWARE` on the office PC. The website (OSSI Workforce System) is a separate project in `C:\Users\IT\Herd\ossi_official_site`, with its own `CLAUDE.md`.
 

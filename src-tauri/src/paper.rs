@@ -66,24 +66,20 @@ fn page_content() -> String {
         ops.push_str(&format!("{} {} {} {} re S\n", num(x), num(y), num(CARD_W), num(CARD_H)));
     }
     ops.push_str("Q\n");
-    // A small note at the foot of the page, so the copy is printed at its real size
-    ops.push_str(&format!(
-        "BT /F1 7 Tf 0.45 g {} 36 Td (Print at Actual size \\(100%\\) on Letter paper. Each card is 2.125 x 3.375 in.) Tj ET\n",
-        num(PAGE_W / 2.0 - 115.0) // the line is about 230 pt wide in Helvetica 7 pt
-    ));
+    // Nothing else on the page: the owner asked to drop the "Print at Actual size" note (2026-12-22)
     ops
 }
 
 /// Writes the one-page PDF
 pub fn letter_pdf(front: &Jpeg, back: &Jpeg) -> Vec<u8> {
     let content = page_content();
-    // 1 catalog, 2 pages, 3 page, 4 content, 5 front image, 6 back image, 7 font, 8 faint line style
+    // 1 catalog, 2 pages, 3 page, 4 content, 5 front image, 6 back image, 7 faint line style
     let mut objects: Vec<Vec<u8>> = Vec::new();
     objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
     objects.push(b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec());
     objects.push(
         format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R /Im2 6 0 R >> /Font << /F1 7 0 R >> /ExtGState << /Faint 8 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R /Im2 6 0 R >> /ExtGState << /Faint 7 0 R >> >> >>",
             num(PAGE_W),
             num(PAGE_H)
         )
@@ -99,7 +95,6 @@ pub fn letter_pdf(front: &Jpeg, back: &Jpeg) -> Vec<u8> {
         );
         objects.push(stream(&dict, &jpeg.bytes));
     }
-    objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
     objects.push(format!("<< /Type /ExtGState /CA {} >>", num(BORDER_OPACITY)).into_bytes());
 
     let mut pdf: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
@@ -162,7 +157,9 @@ mod tests {
         assert!(text.contains("/Width 60 /Height 96"));
         assert!(text.contains("q 153 0 0 243 229.5 414 cm /Im1 Do Q"));
         assert!(text.contains("q 153 0 0 243 229.5 135 cm /Im2 Do Q"));
-        assert!(text.contains("/ExtGState << /Faint 8 0 R >>") && text.contains("/CA 0.3"));
+        assert!(text.contains("/ExtGState << /Faint 7 0 R >>") && text.contains("/CA 0.3"));
+        // only the two cards: no words on the page (the owner, 2026-12-22)
+        assert!(!text.contains("/Font") && !text.contains(" Tj"));
         assert!(text.contains("229.5 414 153 243 re S"));
 
         // every object's offset in the index points at that object (byte offsets: the JPEGs are not text)
@@ -172,7 +169,8 @@ mod tests {
         let xref: usize = tail.lines().next().unwrap().parse().unwrap();
         assert!(pdf[xref..].starts_with(b"xref"));
         let index = String::from_utf8(pdf[xref..].to_vec()).unwrap();
-        let entries: Vec<&str> = index.lines().skip(3).take(8).collect();
+        let entries: Vec<&str> = index.lines().skip(3).take(7).collect();
+        assert_eq!(entries.len(), 7);
         for (index, entry) in entries.iter().enumerate() {
             let offset: usize = entry[..10].parse().unwrap();
             assert!(pdf[offset..].starts_with(format!("{} 0 obj", index + 1).as_bytes()), "object {}", index + 1);
