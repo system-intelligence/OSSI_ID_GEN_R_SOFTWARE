@@ -496,17 +496,37 @@ fn get_export_candidates(state: State<AppState>) -> Value {
     }
 }
 
-// Packs every card this PC has never printed (and never sent before) into one encrypted .ossi file in
-// Documents\OSSI ID Generator\exports, then marks those cards "sent to other PC" so they are not printed here too.
-fn export_cards(state: &AppState, password: &str) -> Result<Value, String> {
-    if password.chars().count() < transfer::MIN_PASSWORD_LEN {
-        return Err(format!("Use a password of at least {} characters", transfer::MIN_PASSWORD_LEN));
+fn new_batch_id() -> String {
+    let mut bytes = [0u8; 6];
+    let _ = getrandom::getrandom(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+// Packs the cards the operator picked into one encrypted .ossi file in Documents\OSSI ID Generator\exports,
+// then marks them "sent to other PC" so they are not printed here too. A card may be sent again (v1.7.0):
+// each send is its own line in the history, with the file name and the cards it carried.
+fn export_cards(state: &AppState, password: &str, control_numbers: &[String]) -> Result<Value, String> {
+    if let Some(problem) = transfer::password_problem(password) {
+        return Err(problem);
+    }
+    let mut chosen: Vec<String> = Vec::new();
+    for control in control_numbers.iter().map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty()) {
+        if !chosen.contains(&control) {
+            chosen.push(control);
+        }
+    }
+    if chosen.is_empty() {
+        return Err("Choose the cards to send: check the box next to each one".into());
     }
     let candidates = state.db.export_candidates().map_err(|e| e.to_string())?;
     let mut cards = Vec::new();
     let mut skipped = Vec::new();
-    for candidate in &candidates {
-        let control = candidate["controlNumber"].as_str().unwrap_or_default().to_string();
+    for control in &chosen {
+        let Some(candidate) = candidates.iter().find(|c| c["controlNumber"].as_str() == Some(control.as_str())) else {
+            skipped.push(json!({ "controlNumber": control, "name": "", "reason": "not on this PC" }));
+            continue;
+        };
+        let control = control.clone();
         let mut files = Vec::new();
         for (side, name) in [("front", "front-id.svg"), ("back", "back-id.svg")] {
             if let Some(path) = find_card_file(state, &control, side, name) {
@@ -529,7 +549,7 @@ fn export_cards(state: &AppState, password: &str) -> Result<Value, String> {
         });
     }
     if cards.is_empty() {
-        return Err("There are no unprinted cards to send".into());
+        return Err("None of the chosen cards can be sent: their card files were not found in the ID folder".into());
     }
 
     let package = transfer::Package {
@@ -537,24 +557,40 @@ fn export_cards(state: &AppState, password: &str) -> Result<Value, String> {
         version: 1,
         exported_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
         source_pc: this_pc_name(),
+        batch_id: new_batch_id(),
         cards,
     };
     let plain = serde_json::to_vec(&package).map_err(|e| e.to_string())?;
     let encrypted = transfer::encrypt(&plain, password)?;
 
     fs::create_dir_all(&state.paths.exports_dir).map_err(|e| e.to_string())?;
-    let file_name = format!(
+    let mut file_name = format!(
         "OSSI-print-transfer_{}_{}_{}-cards.ossi",
         package.source_pc,
         chrono::Local::now().format("%Y%m%d-%H%M%S"),
         package.cards.len()
     );
-    let path = state.paths.exports_dir.join(file_name);
+    if state.paths.exports_dir.join(&file_name).exists() {
+        // Two sends in the same second: never replace the first file
+        file_name = file_name.replace(".ossi", &format!("_{}.ossi", package.batch_id));
+    }
+    let path = state.paths.exports_dir.join(&file_name);
     fs::write(&path, encrypted).map_err(|e| e.to_string())?;
 
     // Only after the file is safely written: these cards are now the other PC's to print
     let sent: Vec<String> = package.cards.iter().map(|c| c.control_number.clone()).collect();
-    state.db.mark_sent_out(&sent, "").map_err(|e| e.to_string())?;
+    state.db.mark_sent_out(&sent, "", &package.batch_id).map_err(|e| e.to_string())?;
+    let sent_before = package
+        .cards
+        .iter()
+        .filter(|c| {
+            candidates
+                .iter()
+                .any(|k| k["controlNumber"] == c.control_number.as_str() && k["timesSent"].as_i64().unwrap_or(0) > 0)
+        })
+        .count();
+    let note = if sent_before > 0 { format!("{sent_before} sent before") } else { String::new() };
+    let _ = state.db.log_transfer(&package.batch_id, "out", &file_name, "", sent.len(), sent.len(), skipped.len(), &note);
     let names: Vec<Value> = package
         .cards
         .iter()
@@ -563,18 +599,49 @@ fn export_cards(state: &AppState, password: &str) -> Result<Value, String> {
             json!({ "controlNumber": c.control_number, "name": name.unwrap_or(Value::Null) })
         })
         .collect();
-    Ok(json!({ "success": true, "path": path.display().to_string(), "sent": names, "skipped": skipped }))
+    Ok(json!({
+        "success": true,
+        "path": path.display().to_string(),
+        "fileName": file_name,
+        "batchId": package.batch_id,
+        "sent": names,
+        "skipped": skipped,
+    }))
 }
 
 #[tauri::command]
-fn export_for_printing(state: State<AppState>, password: String) -> Value {
-    export_cards(&state, &password).unwrap_or_else(|error| json!({ "success": false, "error": error }))
+fn export_for_printing(state: State<AppState>, password: String, control_numbers: Vec<String>) -> Value {
+    export_cards(&state, &password, &control_numbers).unwrap_or_else(|error| json!({ "success": false, "error": error }))
 }
 
-// Adds the cards from a .ossi file. Never overwrites: a control number already used here is skipped
-// (as "already on this PC" when it is the same person, otherwise reported as a conflict).
-fn import_cards(state: &AppState, data_base64: &str, password: &str) -> Result<Value, String> {
+// Adds the cards from a .ossi file, and writes the attempt in the send / receive history whatever happens
+// (a file that could not be opened too, with the reason), so a failed hand-off can be traced.
+fn import_cards(state: &AppState, data_base64: &str, password: &str, file_name: &str) -> Result<Value, String> {
+    let result = add_cards_from_file(state, data_base64, password);
+    let file_name: String = file_name.chars().filter(|c| !c.is_control()).take(200).collect();
+    let _ = match &result {
+        Ok(done) => state.db.log_transfer(
+            done["batchId"].as_str().unwrap_or_default(),
+            "in",
+            &file_name,
+            done["sourcePc"].as_str().unwrap_or_default(),
+            done["cardCount"].as_u64().unwrap_or(0) as usize,
+            done["imported"].as_array().map_or(0, Vec::len),
+            done["skipped"].as_array().map_or(0, Vec::len),
+            "",
+        ),
+        Err(error) => state.db.log_transfer("", "in_failed", &file_name, "", 0, 0, 0, error),
+    };
+    result
+}
+
+// Never overwrites: a control number already used here is skipped (as "already on this PC" when it is the
+// same person, otherwise reported as a conflict).
+fn add_cards_from_file(state: &AppState, data_base64: &str, password: &str) -> Result<Value, String> {
     let data = BASE64.decode(data_base64.trim()).map_err(|_| "The selected file could not be read".to_string())?;
+    if data.is_empty() {
+        return Err("The selected file is empty (0 bytes): the copy did not finish. Copy it again from the sending PC.".into());
+    }
     let plain = transfer::decrypt(&data, password)?;
     if serde_json::from_slice::<Value>(&plain).ok().and_then(|v| v.get("format").and_then(Value::as_str).map(str::to_string)).as_deref() == Some(website::FORMAT) {
         return Err("This is an ID card file from the website: open it with Import from website, below the form".into());
@@ -635,7 +702,7 @@ fn import_cards(state: &AppState, data_base64: &str, password: &str) -> Result<V
         }
         state
             .db
-            .import_card(control, &card.records, &card.reservations, &package.source_pc)
+            .import_card(control, &card.records, &card.reservations, &package.source_pc, &package.batch_id)
             .map_err(|e| e.to_string())?;
         imported.push(json!({ "controlNumber": control, "name": name }));
     }
@@ -643,14 +710,24 @@ fn import_cards(state: &AppState, data_base64: &str, password: &str) -> Result<V
         "success": true,
         "sourcePc": package.source_pc,
         "exportedAt": package.exported_at,
+        "batchId": package.batch_id,
+        "cardCount": package.cards.len(),
         "imported": imported,
         "skipped": skipped,
     }))
 }
 
 #[tauri::command]
-fn import_print_transfer(state: State<AppState>, data_base64: String, password: String) -> Value {
-    import_cards(&state, &data_base64, &password).unwrap_or_else(|error| json!({ "success": false, "error": error }))
+fn import_print_transfer(state: State<AppState>, data_base64: String, password: String, file_name: String) -> Value {
+    import_cards(&state, &data_base64, &password, &file_name).unwrap_or_else(|error| json!({ "success": false, "error": error }))
+}
+
+#[tauri::command]
+fn get_transfer_history(state: State<AppState>) -> Value {
+    match state.db.transfer_history(200) {
+        Ok(entries) => json!({ "success": true, "entries": entries }),
+        Err(err) => json!({ "success": false, "error": err.to_string() }),
+    }
 }
 
 // ---------- Import from website: fill the form from the employee record's ID card file (website.rs) ----------
@@ -731,6 +808,7 @@ fn main() {
             get_export_candidates,
             export_for_printing,
             import_print_transfer,
+            get_transfer_history,
             read_website_card,
             open_exports_folder,
             get_card_for_edit,
@@ -813,7 +891,7 @@ mod tests {
     }
 
     #[test]
-    fn unprinted_cards_move_to_another_pc_once() {
+    fn chosen_cards_move_to_another_pc_and_can_be_sent_again() {
         if !std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../VP-SIGNATURE.png").is_file() {
             return; // the back ID needs the signature, which is not in git
         }
@@ -823,27 +901,44 @@ mod tests {
         let printed = make_card(&pc_a, "260627PAM-0951", "PEDRO", "SANTOS");
         pc_a.db.log_print(&printed, "front", "", "SMART-51").unwrap();
 
-        // Only the never-printed card is offered and sent
-        let candidates: Vec<String> = pc_a.db.export_candidates().unwrap().iter()
-            .map(|c| c["controlNumber"].as_str().unwrap().to_string()).collect();
-        assert_eq!(candidates, vec![unprinted.clone()]);
-        assert!(export_cards(&pc_a, "short").unwrap_err().contains("at least 8"));
-        let exported = export_cards(&pc_a, "office-pass-2026").unwrap();
-        assert_eq!(exported["sent"].as_array().unwrap().len(), 1);
+        // Every card is offered, with what happened to it; nothing goes unless it is chosen
+        let candidates = pc_a.db.export_candidates().unwrap();
+        assert_eq!(candidates.len(), 2);
+        let pedro = candidates.iter().find(|c| c["controlNumber"] == printed.as_str()).unwrap();
+        assert_eq!(pedro["timesPrinted"], 1);
+        assert_eq!(pedro["timesSent"], 0);
+        let pass = "office-pass-2026";
+        assert!(export_cards(&pc_a, "short", &[unprinted.clone()]).unwrap_err().contains("at least 8"));
+        assert!(export_cards(&pc_a, " office-pass-2026", &[unprinted.clone()]).unwrap_err().contains("space"));
+        assert!(export_cards(&pc_a, pass, &[]).unwrap_err().contains("Choose the cards"));
+        let exported = export_cards(&pc_a, pass, &[unprinted.to_lowercase(), "999999XXX-0000".into()]).unwrap();
+        assert_eq!(exported["sent"].as_array().unwrap().len(), 1, "only the chosen card");
+        assert_eq!(exported["sent"][0]["controlNumber"], unprinted.as_str());
+        assert_eq!(exported["skipped"][0]["reason"], "not on this PC");
         let file = std::path::PathBuf::from(exported["path"].as_str().unwrap());
         let bytes = fs::read(&file).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("DELA CRUZ"), "names must not be readable in the file");
 
-        // PC A: the card is now marked as sent, and it cannot be sent again
-        assert!(pc_a.db.export_candidates().unwrap().is_empty());
+        // PC A: the card is marked as sent (so it is not printed here too), and the send is in the history
         assert_eq!(pc_a.db.card_transfers(&unprinted).unwrap()[0]["direction"], "out");
-        assert!(export_cards(&pc_a, "office-pass-2026").unwrap_err().contains("no unprinted cards"));
+        let history = pc_a.db.transfer_history(10).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["direction"], "out");
+        assert_eq!(history[0]["fileName"], file.file_name().unwrap().to_str().unwrap());
+        assert_eq!(history[0]["cards"][0]["name"], "JUAN DELA CRUZ");
 
-        // PC B: wrong password gets nothing; the right one adds the card with its files
+        // PC B: a file cut short or a wrong password adds nothing, and each attempt is in B's history
         let data = BASE64.encode(&bytes);
-        assert_eq!(import_cards(&pc_b, &data, "wrong-password").unwrap_err(), "Wrong password, or the file is damaged");
+        let cut = import_cards(&pc_b, &BASE64.encode(&bytes[..bytes.len() / 2]), pass, "cut.ossi").unwrap_err();
+        assert!(cut.contains("incomplete"), "{cut}");
+        assert_eq!(import_cards(&pc_b, &data, "wrong-password", "a.ossi").unwrap_err(), transfer::WRONG_PASSWORD);
+        assert!(import_cards(&pc_b, "", pass, "empty.ossi").unwrap_err().contains("empty"));
         assert!(pc_b.db.card_owner(&unprinted).unwrap().is_none());
-        let imported = import_cards(&pc_b, &data, "office-pass-2026").unwrap();
+        let failed = pc_b.db.transfer_history(10).unwrap();
+        assert_eq!(failed.len(), 3);
+        assert!(failed.iter().all(|e| e["direction"] == "in_failed"));
+        assert_eq!(failed[1]["note"], transfer::WRONG_PASSWORD);
+        let imported = import_cards(&pc_b, &data, pass, "a.ossi").unwrap();
         assert_eq!(imported["imported"][0]["controlNumber"], unprinted.as_str());
         assert_eq!(imported["imported"][0]["name"], "JUAN DELA CRUZ");
         assert!(find_card_file(&pc_b, &unprinted, "front", "front-id.svg").is_some());
@@ -855,13 +950,31 @@ mod tests {
             .unwrap_err()
             .contains("already has a card on this PC (JUAN DELA CRUZ)"));
 
-        // Importing the same file again adds nothing
-        let again = import_cards(&pc_b, &data, "office-pass-2026").unwrap();
+        let received = &pc_b.db.transfer_history(10).unwrap()[0];
+        assert_eq!(received["direction"], "in");
+        assert_eq!(received["batchId"], exported["batchId"], "the same send on both PCs");
+        assert_eq!(received["addedCount"], 1);
+
+        // Importing the same file again adds nothing, but is still in the history
+        let again = import_cards(&pc_b, &data, pass, "a.ossi").unwrap();
         assert!(again["imported"].as_array().unwrap().is_empty());
         assert_eq!(again["skipped"][0]["reason"], "already on this PC");
+        assert_eq!(pc_b.db.transfer_history(10).unwrap()[0]["skippedCount"], 1);
 
-        // A received card is never sent onward from B
-        assert!(pc_b.db.export_candidates().unwrap().is_empty());
+        // A can send the same card again (e.g. B could not open the first file): a second file, a second line
+        let resent = export_cards(&pc_a, pass, &[unprinted.clone(), printed.clone()]).unwrap();
+        assert_eq!(resent["sent"].as_array().unwrap().len(), 2);
+        assert_ne!(resent["path"], exported["path"], "the first file is never replaced");
+        let juan = pc_a.db.export_candidates().unwrap().into_iter().find(|c| c["controlNumber"] == unprinted.as_str()).unwrap();
+        assert_eq!(juan["timesSent"], 2);
+        let history = pc_a.db.transfer_history(10).unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0]["note"], "1 sent before");
+        assert_eq!(history[0]["cards"].as_array().unwrap().len(), 2);
+
+        // A received card can be sent onward from B too, and shows where it came from
+        let on_b = pc_b.db.export_candidates().unwrap();
+        assert_eq!(on_b[0]["receivedFrom"], this_pc_name());
 
         // close the databases first: Windows cannot delete a file that is still open
         drop((pc_a, pc_b));
@@ -933,7 +1046,7 @@ mod tests {
         assert!(fs::read_to_string(&new_back).unwrap().contains("+63 917-123-4567"));
         assert!(pc.db.card_owner("999999XXX-0000").unwrap().is_none());
         assert_eq!(pc.db.card_edits(&control).unwrap().len(), 2);
-        assert!(pc.db.export_candidates().unwrap().is_empty(), "a printed card is still not sendable");
+        assert_eq!(pc.db.export_candidates().unwrap()[0]["timesPrinted"], 1, "offered, marked as printed here");
 
         drop(pc);
         let _ = fs::remove_dir_all(work);
@@ -949,7 +1062,7 @@ mod tests {
             ..Default::default()
         };
         pc.db.save_id_record("front", &record).unwrap();
-        pc.db.mark_sent_out(&["260627PAM-0001".to_string()], "").unwrap();
+        pc.db.mark_sent_out(&["260627PAM-0001".to_string()], "", "").unwrap();
         assert_eq!(edit::load(&pc, "260627PAM-0001").unwrap()["sentOut"], true);
         let refused = edit::save(&pc, "260627PAM-0001", &json!({ "lastName": "REYES-CRUZ" })).unwrap_err();
         assert!(refused.contains("sent to another PC"), "{refused}");
@@ -966,13 +1079,13 @@ mod tests {
         let (pc_a, work_a) = test_pc("conflict-a");
         let (pc_b, work_b) = test_pc("conflict-b");
         let control = make_card(&pc_a, "260627PAM-0950", "JUAN", "DELA CRUZ");
-        let exported = export_cards(&pc_a, "office-pass-2026").unwrap();
+        let exported = export_cards(&pc_a, "office-pass-2026", &[control.clone()]).unwrap();
         // PC B already has someone else under that number
         pc_b.db
             .save_id_record("front", &IdRecord { first_name: "ANA", last_name: "REYES", control_number: &control, ..Default::default() })
             .unwrap();
         let data = BASE64.encode(fs::read(exported["path"].as_str().unwrap()).unwrap());
-        let result = import_cards(&pc_b, &data, "office-pass-2026").unwrap();
+        let result = import_cards(&pc_b, &data, "office-pass-2026", "conflict.ossi").unwrap();
         assert!(result["imported"].as_array().unwrap().is_empty());
         assert_eq!(result["skipped"][0]["reason"], "ID number already used here by ANA REYES");
         assert_eq!(pc_b.db.card_owner(&control).unwrap().as_deref(), Some("ANA REYES"));

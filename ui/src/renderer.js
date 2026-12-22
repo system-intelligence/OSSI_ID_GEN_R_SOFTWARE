@@ -19,8 +19,9 @@ const ipcRenderer = {
             case 'get-print-summary': return invoke('get_print_summary');
             case 'get-print-log': return invoke('get_print_log');
             case 'get-export-candidates': return invoke('get_export_candidates');
-            case 'export-for-printing': return invoke('export_for_printing', { password: args[0] });
-            case 'import-print-transfer': return invoke('import_print_transfer', { dataBase64: args[0], password: args[1] });
+            case 'export-for-printing': return invoke('export_for_printing', { password: args[0], controlNumbers: args[1] });
+            case 'import-print-transfer': return invoke('import_print_transfer', { dataBase64: args[0], password: args[1], fileName: args[2] });
+            case 'get-transfer-history': return invoke('get_transfer_history');
             case 'open-exports-folder': return invoke('open_exports_folder');
             case 'get-card-for-edit': return invoke('get_card_for_edit', { controlNumber: args[0] });
             case 'update-card': return invoke('update_card', { controlNumber: args[0], changes: args[1] });
@@ -2335,7 +2336,107 @@ const importFile = document.getElementById('importFile');
 const importPassword = document.getElementById('importPassword');
 const importStartBtn = document.getElementById('importStartBtn');
 const MIN_TRANSFER_PASSWORD = 8;
-let exportCandidateCount = 0;
+const exportSearch = document.getElementById('exportSearch');
+const exportList = document.getElementById('exportList');
+let exportCards = [];          // every card on this PC, with what happened to it (get_export_candidates)
+let exportPicked = new Set();  // control numbers the operator checked; nothing is checked for them
+
+// ---------- shared by the transfer windows: the eye, Caps Lock, and the file box ----------
+
+// The eye shows what was typed: on a remote desktop Caps Lock or the keyboard can differ from your own
+document.querySelectorAll('.password-eye').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.for);
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.innerHTML = `<i class="fas ${show ? 'fa-eye-slash' : 'fa-eye'}"></i>`;
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.title = show ? 'Hide password' : 'Show password';
+        input.focus();
+    });
+});
+
+function hidePasswords(container) {
+    container.querySelectorAll('.password-eye').forEach(btn => {
+        document.getElementById(btn.dataset.for).type = 'password';
+        btn.innerHTML = '<i class="fas fa-eye"></i>';
+        btn.setAttribute('aria-label', 'Show password');
+        btn.title = 'Show password';
+    });
+    container.querySelectorAll('.caps-warning').forEach(w => { w.hidden = true; });
+}
+
+// "Caps Lock is on" under the password, read from each key press (it follows the remote PC's state)
+document.querySelectorAll('.caps-warning').forEach(warning => {
+    warning.dataset.capsFor.split(' ').forEach(id => {
+        const input = document.getElementById(id);
+        const check = e => { if (e.getModifierState) warning.hidden = !e.getModifierState('CapsLock'); };
+        input.addEventListener('keydown', check);
+        input.addEventListener('keyup', check);
+        input.addEventListener('mousedown', check);
+        // Not hidden on blur: the line would vanish as the mouse goes down on a button below it, the button
+        // would jump up, and the click would miss it (found in the v1.7.0 browser check)
+    });
+});
+
+function fileSizeText(bytes) {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} bytes`;
+}
+
+// A file box around a hidden <input type="file">: click (or Enter / Space) to choose, or drag the file onto it.
+// onError(message) is called when the dropped file is not an .ossi file.
+function makeFileDrop(drop, onError) {
+    const input = drop.querySelector('input[type="file"]');
+    const empty = drop.querySelector('.file-drop-empty');
+    const chosen = drop.querySelector('.file-drop-chosen');
+    const show = () => {
+        const file = input.files[0];
+        if (drop.classList.contains('bad-file')) onError(''); // the refused file's message goes with it
+        drop.classList.remove('bad-file');
+        drop.classList.toggle('has-file', !!file);
+        empty.hidden = !!file;
+        chosen.hidden = !file;
+        if (file) {
+            chosen.querySelector('.file-drop-name').textContent = file.name;
+            chosen.querySelector('.file-drop-size').textContent = fileSizeText(file.size);
+        }
+    };
+    drop.addEventListener('click', e => { if (e.target !== input) input.click(); });
+    drop.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+    });
+    let depth = 0; // dragenter / dragleave also fire for the box's children
+    drop.addEventListener('dragenter', e => { e.preventDefault(); depth++; drop.classList.add('dragover'); });
+    drop.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    drop.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; drop.classList.remove('dragover'); } });
+    drop.addEventListener('drop', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        depth = 0;
+        drop.classList.remove('dragover');
+        const files = Array.from(e.dataTransfer.files || []);
+        const file = files.find(f => f.name.toLowerCase().endsWith('.ossi'));
+        if (!file) {
+            drop.classList.add('bad-file');
+            onError(files.length ? `"${files[0].name}" is not an .ossi file. Drag the .ossi file here.` : 'Drag a file from File Explorer here.');
+            return;
+        }
+        const list = new DataTransfer();
+        list.items.add(file);
+        input.files = list.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    input.addEventListener('change', show);
+    drop.resetFile = () => { input.value = ''; show(); };
+    show();
+}
+
+// A file dropped outside a file box must not open in the window (it would replace the app's page)
+['dragover', 'drop'].forEach(type => document.addEventListener(type, e => {
+    if (!e.target.closest || !e.target.closest('.file-drop')) e.preventDefault();
+}));
 
 function transferListHtml(cards, emptyText) {
     if (!cards.length) return `<div class="transfer-empty">${escapeHtml(emptyText)}</div>`;
@@ -2347,13 +2448,86 @@ function transferListHtml(cards, emptyText) {
     </div>`).join('');
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// What already happened to a card, so a second send is a choice made knowingly
+function pickStatusHtml(card) {
+    const parts = [];
+    if (card.timesPrinted) parts.push(`<span class="badge badge-amber">Printed here ${card.timesPrinted}×</span>`);
+    if (card.timesSent) {
+        parts.push(`<span class="badge badge-amber">Sent ${card.timesSent}× · last ${escapeHtml(formatPrintDate(card.lastSentAt))}</span>`);
+    }
+    if (card.receivedFrom) parts.push(`<span class="badge badge-blue">Received from ${escapeHtml(card.receivedFrom)}</span>`);
+    if (!card.timesPrinted && !card.timesSent) parts.push('<span class="badge badge-muted-soft">Not printed yet</span>');
+    return parts.join('');
+}
+
+function shownExportCards() {
+    const term = exportSearch.value.trim().toLowerCase();
+    return exportCards.filter(c => !term || `${c.name} ${c.controlNumber}`.toLowerCase().includes(term));
+}
+
+function renderExportList() {
+    const shown = shownExportCards();
+    if (!exportCards.length) {
+        exportList.innerHTML = '<div class="transfer-empty">There are no cards on this PC yet.</div>';
+    } else if (!shown.length) {
+        exportList.innerHTML = '<div class="transfer-empty">No card matches the search.</div>';
+    } else {
+        exportList.innerHTML = shown.map(c => {
+            const picked = exportPicked.has(c.controlNumber);
+            return `<label class="pick-row${picked ? ' picked' : ''}">
+                <input type="checkbox" value="${escapeHtml(c.controlNumber)}"${picked ? ' checked' : ''}>
+                <span class="transfer-name">${c.name ? escapeHtml(c.name) : '<span class="cell-empty">—</span>'}</span>
+                <span class="control-chip">${escapeHtml(c.controlNumber)}</span>
+                <span>${c.hasFront ? '<span class="card-chip front">Front</span>' : ''}${c.hasBack ? ' <span class="card-chip back">Back</span>' : ''}</span>
+                <span class="pick-status">${pickStatusHtml(c)}</span>
+            </label>`;
+        }).join('');
+    }
+    updateExportPicks();
+}
+
+function updateExportPicks() {
+    const count = exportPicked.size;
+    const shown = shownExportCards().length;
+    document.getElementById('exportPickCount').textContent = (count ? `${plural(count, 'card')} chosen` : 'No cards chosen') +
+        (shown !== exportCards.length ? ` · ${shown} of ${exportCards.length} shown` : ` · ${plural(exportCards.length, 'card')} on this PC`);
+    const again = exportCards.filter(c => exportPicked.has(c.controlNumber) && (c.timesPrinted || c.timesSent));
+    const note = document.getElementById('exportRepeatNote');
+    note.hidden = !again.length;
+    note.innerHTML = again.length
+        ? `<i class="fas fa-triangle-exclamation"></i> <strong>${again.length === 1 ? '1 chosen card was' : `${again.length} chosen cards were`} printed here or sent before.</strong>
+           Send again only if the other PC needs it (for example it could not open the last file): if both PCs print it, there will be two cards.`
+        : '';
+    exportSendBtn.innerHTML = `<i class="fas fa-lock"></i> Encrypt &amp; Save${count ? ` (${count})` : ''}`;
+    validateExportForm();
+}
+
+exportList.addEventListener('change', e => {
+    if (e.target.type !== 'checkbox') return;
+    if (e.target.checked) exportPicked.add(e.target.value); else exportPicked.delete(e.target.value);
+    e.target.closest('.pick-row').classList.toggle('picked', e.target.checked);
+    updateExportPicks();
+});
+exportSearch.addEventListener('input', renderExportList);
+document.getElementById('exportSelectShown').addEventListener('click', () => {
+    shownExportCards().forEach(c => exportPicked.add(c.controlNumber));
+    renderExportList();
+});
+document.getElementById('exportClearPicks').addEventListener('click', () => {
+    exportPicked.clear();
+    renderExportList();
+});
+
 function validateExportForm() {
     const pass = exportPassword.value;
     let error = '';
     if (pass && pass.length < MIN_TRANSFER_PASSWORD) error = `The password needs at least ${MIN_TRANSFER_PASSWORD} characters.`;
+    else if (pass && pass !== pass.trim()) error = 'The password cannot start or end with a space.';
     else if (exportPassword2.value && pass !== exportPassword2.value) error = 'The two passwords do not match.';
     document.getElementById('exportError').textContent = error;
-    exportSendBtn.disabled = !exportCandidateCount || !!error || !pass || pass !== exportPassword2.value;
+    exportSendBtn.disabled = !exportPicked.size || !!error || !pass || pass !== exportPassword2.value;
 }
 
 async function openExportModal() {
@@ -2361,23 +2535,23 @@ async function openExportModal() {
     document.getElementById('exportResult').hidden = true;
     exportPassword.value = '';
     exportPassword2.value = '';
+    exportSearch.value = '';
+    exportPicked = new Set();
+    hidePasswords(exportModal);
     document.getElementById('exportError').textContent = '';
-    const list = document.getElementById('exportList');
-    list.innerHTML = '<div class="transfer-empty"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
+    exportList.innerHTML = '<div class="transfer-empty"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
     exportModal.style.display = 'flex';
     try {
         const result = await ipcRenderer.invoke('get-export-candidates');
         if (!result.success) throw new Error(result.error);
-        exportCandidateCount = result.cards.length;
-        list.innerHTML = (exportCandidateCount
-            ? `<div class="transfer-list-title">${exportCandidateCount} unprinted card${exportCandidateCount === 1 ? '' : 's'} will be sent:</div>`
-            : '') + transferListHtml(result.cards, 'There are no unprinted cards to send. Cards that were printed or already sent are never included.');
+        exportCards = result.cards;
+        renderExportList();
     } catch (err) {
-        exportCandidateCount = 0;
-        list.innerHTML = `<div class="transfer-empty">${escapeHtml(err.message || err)}</div>`;
+        exportCards = [];
+        exportList.innerHTML = `<div class="transfer-empty">${escapeHtml(err.message || err)}</div>`;
+        updateExportPicks();
     }
-    validateExportForm();
-    exportPassword.focus();
+    exportSearch.focus();
 }
 
 exportPassword.addEventListener('input', validateExportForm);
@@ -2387,27 +2561,35 @@ exportSendBtn.addEventListener('click', async () => {
     exportSendBtn.disabled = true;
     exportSendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Encrypting...';
     try {
-        const result = await ipcRenderer.invoke('export-for-printing', exportPassword.value);
+        // In the order shown, so the file and the history list them as the operator saw them
+        const chosen = exportCards.map(c => c.controlNumber).filter(n => exportPicked.has(n));
+        const result = await ipcRenderer.invoke('export-for-printing', exportPassword.value, chosen);
         if (!result.success) throw new Error(result.error);
         const sent = result.sent.length;
         document.getElementById('exportResultText').textContent =
-            `${sent} card${sent === 1 ? '' : 's'} saved for the other PC and marked "Sent to other PC" here.`;
+            `${plural(sent, 'card')} saved for the other PC and marked "Sent to other PC" here.`;
         document.getElementById('exportResultPath').textContent = result.path;
         document.getElementById('exportResultList').innerHTML = transferListHtml(result.sent, '') +
-            (result.skipped.length ? `<div class="transfer-list-title">Kept on this PC:</div>` + transferListHtml(result.skipped, '') : '');
+            (result.skipped.length ? `<div class="transfer-list-title">Not sent:</div>` + transferListHtml(result.skipped, '') : '');
         document.getElementById('exportForm').hidden = true;
         document.getElementById('exportResult').hidden = false;
         exportPassword.value = '';
         exportPassword2.value = '';
+        hidePasswords(exportModal);
         if (activeTab === 'records') loadRecords();
+        updateExportPicks();
+        return;
     } catch (err) {
         document.getElementById('exportError').textContent = err.message || String(err);
     }
-    exportSendBtn.innerHTML = '<i class="fas fa-lock"></i> Encrypt &amp; Save';
-    validateExportForm();
+    updateExportPicks();
 });
 
 document.getElementById('exportOpenFolderBtn').addEventListener('click', () => ipcRenderer.invoke('open-exports-folder'));
+document.getElementById('exportAgainBtn').addEventListener('click', openExportModal);
+
+const importDrop = importFile.closest('.file-drop');
+makeFileDrop(importDrop, message => { document.getElementById('importError').textContent = message; });
 
 function validateImportForm() {
     importStartBtn.disabled = !importFile.files.length || !importPassword.value;
@@ -2416,11 +2598,13 @@ function validateImportForm() {
 function openImportModal() {
     document.getElementById('importForm').hidden = false;
     document.getElementById('importResult').hidden = true;
-    importFile.value = '';
+    importDrop.resetFile();
     importPassword.value = '';
+    hidePasswords(importModal);
     document.getElementById('importError').textContent = '';
     validateImportForm();
     importModal.style.display = 'flex';
+    importDrop.focus();
 }
 
 importFile.addEventListener('change', validateImportForm);
@@ -2441,8 +2625,9 @@ importStartBtn.addEventListener('click', async () => {
     importStartBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Decrypting...';
     document.getElementById('importError').textContent = '';
     try {
-        const data = await readFileAsBase64(importFile.files[0]);
-        const result = await ipcRenderer.invoke('import-print-transfer', data, importPassword.value);
+        const file = importFile.files[0];
+        const data = await readFileAsBase64(file);
+        const result = await ipcRenderer.invoke('import-print-transfer', data, importPassword.value, file.name);
         if (!result.success) throw new Error(result.error);
         const added = result.imported.length;
         document.getElementById('importResultText').textContent =
@@ -2452,6 +2637,7 @@ importStartBtn.addEventListener('click', async () => {
         document.getElementById('importForm').hidden = true;
         document.getElementById('importResult').hidden = false;
         importPassword.value = '';
+        hidePasswords(importModal);
         if (activeTab === 'records') loadRecords();
     } catch (err) {
         document.getElementById('importError').textContent = err.message || String(err);
@@ -2466,7 +2652,90 @@ function closeTransferModals() {
     exportPassword.value = '';
     exportPassword2.value = '';
     importPassword.value = '';
+    hidePasswords(exportModal);
+    hidePasswords(importModal);
 }
+
+// ---------- Send & receive history (transfer_log): every file sent, received or not opened ----------
+
+const historyModal = document.getElementById('historyModal');
+const historyList = document.getElementById('historyList');
+const historySearch = document.getElementById('historySearch');
+let historyEntries = [];
+
+function historyEntryHtml(entry, index) {
+    const cards = entry.cards || [];
+    const file = entry.fileName ? escapeHtml(entry.fileName) : 'file name not recorded';
+    const id = entry.batchId ? ` · send no. ${escapeHtml(entry.batchId)}` : '';
+    let icon, title, note = entry.note || '';
+    if (entry.direction === 'out') {
+        icon = 'fa-file-export';
+        title = `Sent ${plural(entry.cardCount, 'card')}`;
+        if (entry.skippedCount) note = [note, `${entry.skippedCount} not sent`].filter(Boolean).join(' · ');
+    } else if (entry.direction === 'in') {
+        icon = 'fa-file-import';
+        title = `Received from ${escapeHtml(entry.otherPc || 'another PC')}: ${entry.addedCount} added` +
+            (entry.skippedCount ? `, ${entry.skippedCount} skipped (already here)` : '');
+    } else {
+        icon = 'fa-circle-exclamation';
+        title = 'Could not open a file';
+    }
+    return `<div class="history-entry${entry.direction === 'in_failed' ? ' failed' : ''}">
+        <button type="button" class="history-head" data-index="${index}" aria-expanded="false">
+            <i class="fas ${icon}"></i>
+            <span class="history-main">
+                <span class="history-title">${title}</span>
+                <span class="history-sub">${file}${id}</span>
+                ${note ? `<span class="history-note">${escapeHtml(note)}</span>` : ''}
+            </span>
+            <span class="history-when">${escapeHtml(formatPrintDate(entry.happenedAt))}</span>
+        </button>
+        <div class="history-cards" hidden>${cards.length ? transferListHtml(cards, '') : '<div class="transfer-empty">No cards were added from this file.</div>'}</div>
+    </div>`;
+}
+
+function renderHistory() {
+    const term = historySearch.value.trim().toLowerCase();
+    const rows = historyEntries
+        .map((entry, index) => [entry, index])
+        .filter(([e]) => !term || [e.fileName, e.otherPc, e.note, e.batchId, ...(e.cards || []).flatMap(c => [c.name, c.controlNumber])]
+            .some(v => String(v || '').toLowerCase().includes(term)));
+    historyList.innerHTML = rows.length
+        ? rows.map(([entry, index]) => historyEntryHtml(entry, index)).join('')
+        : `<div class="transfer-empty">${historyEntries.length ? 'Nothing matches the search.' : 'Nothing sent or received on this PC yet.'}</div>`;
+}
+
+historyList.addEventListener('click', e => {
+    const head = e.target.closest('.history-head');
+    if (!head) return;
+    const cards = head.nextElementSibling;
+    cards.hidden = !cards.hidden;
+    head.setAttribute('aria-expanded', String(!cards.hidden));
+});
+historySearch.addEventListener('input', renderHistory);
+
+async function openHistoryModal() {
+    historySearch.value = '';
+    historyList.innerHTML = '<div class="transfer-empty"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
+    historyModal.style.display = 'flex';
+    try {
+        const result = await ipcRenderer.invoke('get-transfer-history');
+        if (!result.success) throw new Error(result.error);
+        historyEntries = result.entries || [];
+        renderHistory();
+    } catch (err) {
+        historyList.innerHTML = `<div class="transfer-empty">${escapeHtml(err.message || err)}</div>`;
+    }
+    historySearch.focus();
+}
+
+function closeHistoryModal() {
+    historyModal.style.display = 'none';
+}
+
+document.querySelectorAll('[data-history]').forEach(btn => btn.addEventListener('click', openHistoryModal));
+document.getElementById('historyCloseBtn').addEventListener('click', closeHistoryModal);
+historyModal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeHistoryModal(); } });
 
 document.getElementById('sendToPcBtn').addEventListener('click', openExportModal);
 document.getElementById('receiveFromPcBtn').addEventListener('click', openImportModal);
@@ -2489,18 +2758,23 @@ function validateWebsiteForm() {
     websiteStartBtn.disabled = !websiteFile.files.length || !websitePassword.value;
 }
 
+const websiteDrop = websiteFile.closest('.file-drop');
+makeFileDrop(websiteDrop, message => { websiteError.textContent = message; });
+
 function openWebsiteModal() {
-    websiteFile.value = '';
+    websiteDrop.resetFile();
     websitePassword.value = '';
+    hidePasswords(websiteModal);
     websiteError.textContent = '';
     validateWebsiteForm();
     websiteModal.style.display = 'flex';
-    websiteFile.focus();
+    websiteDrop.focus();
 }
 
 function closeWebsiteModal() {
     websiteModal.style.display = 'none';
     websitePassword.value = '';
+    hidePasswords(websiteModal);
 }
 
 // Shows or hides the "Please specify relationship" box, with its text

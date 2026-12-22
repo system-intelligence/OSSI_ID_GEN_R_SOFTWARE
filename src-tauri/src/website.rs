@@ -172,7 +172,8 @@ mod tests {
 
     #[test]
     fn a_wrong_password_or_another_kind_of_file_is_refused() {
-        assert_eq!(read(WEBSITE_FILE, "wrong password").unwrap_err(), "Wrong password, or the file is damaged");
+        // The website's files are version 1 (no length and hash), so a failure cannot say which it was
+        assert_eq!(read(WEBSITE_FILE, "wrong password").unwrap_err(), transfer::WRONG_PASSWORD_OR_DAMAGED);
 
         let transfer_file = transfer::encrypt(br#"{"format":"ossi-print-transfer","version":1}"#, "pw").unwrap();
         assert!(read(&transfer_file, "pw").unwrap_err().contains("Records → Receive"));

@@ -752,20 +752,39 @@
     <div id="exportModal" class="modal-overlay" style="display: none;">
         <div class="modal-card transfer-card" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
             <div class="modal-icon transfer-icon"><i class="fas fa-file-export"></i></div>
-            <div class="modal-title" id="exportTitle">Send unprinted cards to another PC</div>
+            <div class="modal-title" id="exportTitle">Send cards to another PC</div>
 
             <div id="exportForm">
                 <div class="modal-description">
-                    Only cards this PC has <strong>never printed</strong> are included. After sending, this PC marks them
-                    <strong>"Sent to other PC"</strong> and will not print them again without a reprint reason.
+                    <strong>Check the box</strong> next to each card to send - nothing is chosen for you. A card can be
+                    sent again (for example when the other PC could not open the file). Sent cards are marked
+                    <strong>"Sent to other PC"</strong> here and are not printed here without a reprint reason.
                 </div>
-                <div class="transfer-list" id="exportList"></div>
+                <div class="pick-toolbar">
+                    <div class="pick-search">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="exportSearch" placeholder="Search name or ID number" autocomplete="off" aria-label="Search name or ID number">
+                    </div>
+                    <button type="button" class="pick-link" id="exportSelectShown">Select all shown</button>
+                    <button type="button" class="pick-link" id="exportClearPicks">Clear</button>
+                </div>
+                <div class="transfer-list pick-list" id="exportList"></div>
+                <div class="pick-count" id="exportPickCount" aria-live="polite">No cards chosen</div>
+                <div class="transfer-warning" id="exportRepeatNote" hidden></div>
                 <label for="exportPassword">Password for this file</label>
-                <input type="password" id="exportPassword" class="transfer-input" autocomplete="new-password" placeholder="At least 8 characters">
-                <input type="password" id="exportPassword2" class="transfer-input" autocomplete="new-password" placeholder="Type the password again">
+                <div class="password-field">
+                    <input type="password" id="exportPassword" class="transfer-input" autocomplete="new-password" placeholder="At least 8 characters">
+                    <button type="button" class="password-eye" data-for="exportPassword" aria-label="Show password" title="Show password"><i class="fas fa-eye"></i></button>
+                </div>
+                <div class="password-field">
+                    <input type="password" id="exportPassword2" class="transfer-input" autocomplete="new-password" placeholder="Type the password again">
+                    <button type="button" class="password-eye" data-for="exportPassword2" aria-label="Show password" title="Show password"><i class="fas fa-eye"></i></button>
+                </div>
+                <div class="caps-warning" data-caps-for="exportPassword exportPassword2" hidden><i class="fas fa-triangle-exclamation"></i> Caps Lock is on</div>
                 <div class="transfer-hint"><i class="fas fa-shield-alt"></i> The file is encrypted. Give the password to the other PC's operator separately - never on the same USB.</div>
                 <div class="transfer-error" id="exportError" role="alert"></div>
                 <div class="modal-actions">
+                    <button class="modal-btn modal-btn-cancel transfer-history-btn" data-history><i class="fas fa-clock-rotate-left"></i> History</button>
                     <button class="modal-btn modal-btn-cancel" id="exportCancelBtn">Cancel</button>
                     <button class="modal-btn print-btn" id="exportSendBtn" disabled><i class="fas fa-lock"></i> Encrypt &amp; Save</button>
                 </div>
@@ -777,6 +796,7 @@
                 <div class="transfer-list" id="exportResultList"></div>
                 <div class="modal-actions">
                     <button class="modal-btn modal-btn-cancel" id="exportOpenFolderBtn"><i class="fas fa-folder-open"></i> Open Folder</button>
+                    <button class="modal-btn modal-btn-cancel" id="exportAgainBtn"><i class="fas fa-file-export"></i> Send more</button>
                     <button class="modal-btn print-btn" id="exportDoneBtn">Done</button>
                 </div>
             </div>
@@ -794,9 +814,26 @@
                 Nothing is saved until you download the card.
             </div>
             <label for="websiteFile">ID card file</label>
-            <input type="file" id="websiteFile" class="transfer-input" accept=".ossi">
+            <div class="file-drop" tabindex="0" role="button" aria-label="Choose the ID card file, or drag it here">
+                <input type="file" id="websiteFile" class="file-input" accept=".ossi" tabindex="-1">
+                <div class="file-drop-empty">
+                    <i class="fas fa-cloud-arrow-up"></i>
+                    <strong>Drag the ID card file (.ossi) here</strong>
+                    <span>or click to choose it</span>
+                </div>
+                <div class="file-drop-chosen" hidden>
+                    <i class="fas fa-file"></i>
+                    <span class="file-drop-name"></span>
+                    <span class="file-drop-size"></span>
+                    <span class="file-drop-change">Change</span>
+                </div>
+            </div>
             <label for="websitePassword">Password</label>
-            <input type="password" id="websitePassword" class="transfer-input" autocomplete="off">
+            <div class="password-field">
+                <input type="password" id="websitePassword" class="transfer-input" autocomplete="off">
+                <button type="button" class="password-eye" data-for="websitePassword" aria-label="Show password" title="Show password"><i class="fas fa-eye"></i></button>
+            </div>
+            <div class="caps-warning" data-caps-for="websitePassword" hidden><i class="fas fa-triangle-exclamation"></i> Caps Lock is on</div>
             <div class="transfer-error" id="websiteError" role="alert"></div>
             <div class="modal-actions">
                 <button class="modal-btn modal-btn-cancel" id="websiteCancelBtn">Cancel</button>
@@ -817,11 +854,30 @@
                     cards this PC already has are skipped.
                 </div>
                 <label for="importFile">Transfer file</label>
-                <input type="file" id="importFile" class="transfer-input" accept=".ossi">
+                <div class="file-drop" tabindex="0" role="button" aria-label="Choose the transfer file, or drag it here">
+                    <input type="file" id="importFile" class="file-input" accept=".ossi" tabindex="-1">
+                    <div class="file-drop-empty">
+                        <i class="fas fa-cloud-arrow-up"></i>
+                        <strong>Drag the transfer file (.ossi) here</strong>
+                        <span>or click to choose it</span>
+                    </div>
+                    <div class="file-drop-chosen" hidden>
+                        <i class="fas fa-file"></i>
+                        <span class="file-drop-name"></span>
+                        <span class="file-drop-size"></span>
+                        <span class="file-drop-change">Change</span>
+                    </div>
+                </div>
                 <label for="importPassword">Password</label>
-                <input type="password" id="importPassword" class="transfer-input" autocomplete="off">
+                <div class="password-field">
+                    <input type="password" id="importPassword" class="transfer-input" autocomplete="off">
+                    <button type="button" class="password-eye" data-for="importPassword" aria-label="Show password" title="Show password"><i class="fas fa-eye"></i></button>
+                </div>
+                <div class="caps-warning" data-caps-for="importPassword" hidden><i class="fas fa-triangle-exclamation"></i> Caps Lock is on</div>
+                <div class="transfer-hint"><i class="fas fa-keyboard"></i> On a remote desktop, Caps Lock can be different from your own keyboard: press the eye to see what you typed.</div>
                 <div class="transfer-error" id="importError" role="alert"></div>
                 <div class="modal-actions">
+                    <button class="modal-btn modal-btn-cancel transfer-history-btn" data-history><i class="fas fa-clock-rotate-left"></i> History</button>
                     <button class="modal-btn modal-btn-cancel" id="importCancelBtn">Cancel</button>
                     <button class="modal-btn print-btn" id="importStartBtn" disabled><i class="fas fa-unlock"></i> Decrypt &amp; Add</button>
                 </div>
@@ -833,6 +889,28 @@
                 <div class="modal-actions">
                     <button class="modal-btn print-btn" id="importDoneBtn">Done</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Send / receive history: every file sent, received, or that could not be opened -->
+    <div id="historyModal" class="modal-overlay" style="display: none;">
+        <div class="modal-card transfer-card history-card" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+            <div class="modal-icon transfer-icon"><i class="fas fa-clock-rotate-left"></i></div>
+            <div class="modal-title" id="historyTitle">Send &amp; receive history</div>
+            <div class="modal-description">
+                Every file this PC sent or received, and every file that could not be opened, with the reason.
+                Press a line to see its cards.
+            </div>
+            <div class="pick-toolbar">
+                <div class="pick-search">
+                    <i class="fas fa-search"></i>
+                    <input type="text" id="historySearch" placeholder="Search file, PC, name or ID number" autocomplete="off" aria-label="Search the history">
+                </div>
+            </div>
+            <div class="history-list" id="historyList"></div>
+            <div class="modal-actions">
+                <button class="modal-btn print-btn" id="historyCloseBtn">Close</button>
             </div>
         </div>
     </div>

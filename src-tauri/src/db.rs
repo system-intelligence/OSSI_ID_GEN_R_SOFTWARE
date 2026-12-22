@@ -148,6 +148,26 @@ impl Db {
             [],
         )?;
         conn.execute("CREATE INDEX IF NOT EXISTS idx_card_transfers_control ON card_transfers(control_number)", [])?;
+        // Which send or receive (transfer_log.batch_id) the row belongs to; empty for rows before v1.7.0
+        add_column(&conn, "ALTER TABLE card_transfers ADD COLUMN batch_id TEXT");
+
+        // One row per file sent or received, and per file that could not be opened ('in_failed'), so the
+        // history shows every attempt: when, which file, which PC, how many cards, and what happened
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS transfer_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id TEXT,
+                direction TEXT NOT NULL,
+                file_name TEXT,
+                other_pc TEXT,
+                card_count INTEGER NOT NULL DEFAULT 0,
+                added_count INTEGER NOT NULL DEFAULT 0,
+                skipped_count INTEGER NOT NULL DEFAULT 0,
+                note TEXT,
+                happened_at TEXT NOT NULL
+            )",
+            [],
+        )?;
 
         // Corrections made to a card after it was generated: one row per changed field, from -> to
         conn.execute(
@@ -398,18 +418,23 @@ impl Db {
 
     // ---------- sending cards to another PC for printing ----------
 
-    // Cards that may be sent: never printed here and never sent or received before
+    // Every card on this PC, newest first, for the operator to pick from (nothing is picked for them). Since
+    // v1.7.0 a card may be sent again (the other PC could not open the file, or needs another copy), so each
+    // comes with what happened to it: times printed here, times sent and when last, and where it came from.
     pub fn export_candidates(&self) -> rusqlite::Result<Vec<Value>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT r.control_number, MIN(r.created_at),
                     MAX(CASE WHEN r.type = 'front' THEN TRIM(COALESCE(r.first_name, '') || ' ' || COALESCE(r.middle_initial, '')
                         || ' ' || COALESCE(r.last_name, '') || ' ' || COALESCE(r.suffix, '')) END),
-                    MAX(r.type = 'front'), MAX(r.type = 'back')
+                    MAX(r.type = 'front'), MAX(r.type = 'back'),
+                    (SELECT COUNT(*) FROM print_log p WHERE p.control_number = r.control_number),
+                    (SELECT COUNT(*) FROM card_transfers t WHERE t.control_number = r.control_number AND t.direction = 'out'),
+                    (SELECT MAX(transferred_at) FROM card_transfers t WHERE t.control_number = r.control_number AND t.direction = 'out'),
+                    (SELECT other_pc FROM card_transfers t WHERE t.control_number = r.control_number AND t.direction = 'in'
+                     ORDER BY transferred_at DESC, id DESC LIMIT 1)
              FROM id_records r
              WHERE COALESCE(r.control_number, '') <> ''
-               AND NOT EXISTS (SELECT 1 FROM print_log p WHERE p.control_number = r.control_number)
-               AND NOT EXISTS (SELECT 1 FROM card_transfers t WHERE t.control_number = r.control_number)
              GROUP BY r.control_number
              ORDER BY MIN(r.created_at) DESC",
         )?;
@@ -421,9 +446,93 @@ impl Db {
                 "name": name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default(),
                 "hasFront": row.get::<_, i64>(3)? != 0,
                 "hasBack": row.get::<_, i64>(4)? != 0,
+                "timesPrinted": row.get::<_, i64>(5)?,
+                "timesSent": row.get::<_, i64>(6)?,
+                "lastSentAt": row.get::<_, Option<String>>(7)?,
+                "receivedFrom": row.get::<_, Option<String>>(8)?,
             }))
         })?;
         rows.collect()
+    }
+
+    // One line in the send / receive history (see transfer_log above)
+    #[allow(clippy::too_many_arguments)]
+    pub fn log_transfer(
+        &self,
+        batch_id: &str,
+        direction: &str,
+        file_name: &str,
+        other_pc: &str,
+        card_count: usize,
+        added_count: usize,
+        skipped_count: usize,
+        note: &str,
+    ) -> rusqlite::Result<()> {
+        self.conn().execute(
+            "INSERT INTO transfer_log (batch_id, direction, file_name, other_pc, card_count, added_count, skipped_count, note, happened_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                or_null(batch_id),
+                direction,
+                or_null(file_name),
+                or_null(other_pc),
+                card_count as i64,
+                added_count as i64,
+                skipped_count as i64,
+                or_null(note),
+                now_iso()
+            ],
+        )?;
+        Ok(())
+    }
+
+    // The send / receive history, newest first, each with the cards it carried (names as stored here)
+    pub fn transfer_history(&self, limit: usize) -> rusqlite::Result<Vec<Value>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT batch_id, direction, file_name, other_pc, card_count, added_count, skipped_count, note, happened_at
+             FROM transfer_log ORDER BY happened_at DESC, id DESC LIMIT ?",
+        )?;
+        let mut entries: Vec<Value> = stmt
+            .query_map([limit as i64], |row| {
+                Ok(json!({
+                    "batchId": row.get::<_, Option<String>>(0)?,
+                    "direction": row.get::<_, String>(1)?,
+                    "fileName": row.get::<_, Option<String>>(2)?,
+                    "otherPc": row.get::<_, Option<String>>(3)?,
+                    "cardCount": row.get::<_, i64>(4)?,
+                    "addedCount": row.get::<_, i64>(5)?,
+                    "skippedCount": row.get::<_, i64>(6)?,
+                    "note": row.get::<_, Option<String>>(7)?,
+                    "happenedAt": row.get::<_, String>(8)?,
+                    "cards": [],
+                }))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut cards = conn.prepare(
+            "SELECT t.control_number, TRIM(COALESCE(r.first_name, '') || ' ' || COALESCE(r.middle_initial, '') || ' '
+                    || COALESCE(r.last_name, '') || ' ' || COALESCE(r.suffix, ''))
+             FROM card_transfers t
+             LEFT JOIN id_records r ON r.id = (
+                 SELECT id FROM id_records WHERE control_number = t.control_number AND type = 'front'
+                 ORDER BY created_at DESC, id DESC LIMIT 1
+             )
+             WHERE t.batch_id = ? ORDER BY t.id",
+        )?;
+        for entry in &mut entries {
+            let Some(batch) = entry["batchId"].as_str().map(str::to_string) else { continue };
+            let list: Vec<Value> = cards
+                .query_map([batch], |row| {
+                    let name: Option<String> = row.get(1)?;
+                    Ok(json!({
+                        "controlNumber": row.get::<_, String>(0)?,
+                        "name": name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default(),
+                    }))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            entry["cards"] = Value::Array(list);
+        }
+        Ok(entries)
     }
 
     fn rows_as_objects(&self, sql: &str, control_number: &str) -> rusqlite::Result<Vec<Map<String, Value>>> {
@@ -472,14 +581,15 @@ impl Db {
         Ok(found.map(|(first, last)| format!("{} {}", first.unwrap_or_default(), last.unwrap_or_default()).trim().to_string()))
     }
 
-    pub fn mark_sent_out(&self, control_numbers: &[String], other_pc: &str) -> rusqlite::Result<()> {
+    // Adds one 'out' row per card (a card sent again gets another row, so each send is in the history)
+    pub fn mark_sent_out(&self, control_numbers: &[String], other_pc: &str, batch_id: &str) -> rusqlite::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let at = now_iso();
         for control in control_numbers {
             tx.execute(
-                "INSERT INTO card_transfers (control_number, direction, other_pc, transferred_at) VALUES (?, 'out', ?, ?)",
-                params![control, or_null(other_pc), at],
+                "INSERT INTO card_transfers (control_number, direction, other_pc, transferred_at, batch_id) VALUES (?, 'out', ?, ?, ?)",
+                params![control, or_null(other_pc), at, or_null(batch_id)],
             )?;
         }
         tx.commit()
@@ -493,6 +603,7 @@ impl Db {
         records: &[Map<String, Value>],
         reservations: &[Map<String, Value>],
         source_pc: &str,
+        batch_id: &str,
     ) -> rusqlite::Result<()> {
         const RECORD_COLUMNS: &[&str] = &[
             "type", "id_number", "first_name", "last_name", "middle_initial", "suffix", "position", "employee_name",
@@ -530,8 +641,8 @@ impl Db {
             }
         }
         tx.execute(
-            "INSERT INTO card_transfers (control_number, direction, other_pc, transferred_at) VALUES (?, 'in', ?, ?)",
-            params![control_number, or_null(source_pc), now_iso()],
+            "INSERT INTO card_transfers (control_number, direction, other_pc, transferred_at, batch_id) VALUES (?, 'in', ?, ?, ?)",
+            params![control_number, or_null(source_pc), now_iso(), or_null(batch_id)],
         )?;
         tx.commit()
     }
@@ -585,6 +696,7 @@ impl Db {
         conn.execute("DELETE FROM control_numbers", [])?;
         conn.execute("DELETE FROM print_log", [])?;
         conn.execute("DELETE FROM card_transfers", [])?;
+        conn.execute("DELETE FROM transfer_log", [])?;
         conn.execute("DELETE FROM card_edits", [])?;
         Ok(())
     }

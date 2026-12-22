@@ -2519,6 +2519,415 @@ input[type="text"]:focus {
     box-shadow: inset 3px 0 0 var(--secondary-color);
 }
 
+/* v1.7.0: choose the cards to send, see the password, drop the file, history */
+
+.transfer-card {
+    max-width: 600px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+}
+
+.transfer-card .modal-actions {
+    margin-top: 4px;
+}
+
+.transfer-history-btn {
+    flex: 0 0 auto;
+    margin-right: auto;
+}
+
+.pick-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 8px;
+}
+
+.pick-search {
+    position: relative;
+    flex: 1;
+}
+
+.pick-search i {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.pick-search input {
+    width: 100%;
+    padding: 8px 10px 8px 32px;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 0.9rem;
+}
+
+.pick-search input:focus {
+    outline: none;
+    border-color: var(--secondary-color);
+    box-shadow: var(--focus-ring);
+}
+
+.pick-link {
+    background: none;
+    border: none;
+    color: var(--secondary-color);
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 4px 2px;
+}
+
+.pick-link:hover {
+    text-decoration: underline;
+}
+
+.pick-list {
+    max-height: 250px;
+    padding: 0;
+}
+
+.transfer-card label.pick-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid #eceef3;
+    font-size: 0.88rem;
+    cursor: pointer;
+    margin: 0;
+    font-weight: normal;
+}
+
+.pick-row:last-child {
+    border-bottom: none;
+}
+
+.pick-row:hover {
+    background: rgba(74, 144, 226, 0.06);
+}
+
+.pick-row.picked {
+    background: var(--primary-soft);
+}
+
+.pick-row input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--primary-color);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.pick-row .transfer-name {
+    flex: 1 1 150px;
+}
+
+.pick-status {
+    flex-basis: 100%;
+    padding-left: 25px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.pick-status:empty {
+    display: none;
+}
+
+.badge-amber {
+    background: #fff3d6;
+    color: #8a5a00;
+}
+
+.badge-blue {
+    background: rgba(74, 144, 226, 0.12);
+    color: #1f4f82;
+}
+
+.badge-muted-soft {
+    background: #eef0f4;
+    color: var(--text-muted);
+}
+
+.pick-count {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.transfer-warning {
+    background: #fff6dd;
+    border: 1px solid #ffe7a3;
+    color: #7a5b00;
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 0.84rem;
+    margin-bottom: 6px;
+}
+
+.transfer-warning[hidden] {
+    display: none;
+}
+
+/* Password with the eye to see what was typed */
+.password-field {
+    position: relative;
+}
+
+.password-field .transfer-input {
+    padding-right: 44px;
+}
+
+.password-eye {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 36px;
+    height: calc(100% - 16px);
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.password-eye:hover {
+    color: var(--primary-color);
+    background: var(--primary-soft);
+}
+
+.caps-warning {
+    color: #8a5a00;
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin: -2px 0 6px;
+}
+
+.caps-warning[hidden] {
+    display: none;
+}
+
+/* The file box: a dashed line traced around it, moving while a file is dragged over it */
+.file-drop {
+    --trace: #9bbbe8;
+    position: relative;
+    display: block;
+    padding: 20px 16px;
+    margin-bottom: 8px;
+    text-align: center;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    background-color: var(--drop-bg);
+    background-image:
+        linear-gradient(90deg, var(--trace) 55%, transparent 45%),
+        linear-gradient(90deg, var(--trace) 55%, transparent 45%),
+        linear-gradient(0deg, var(--trace) 55%, transparent 45%),
+        linear-gradient(0deg, var(--trace) 55%, transparent 45%);
+    background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+    background-size: 16px 2px, 16px 2px, 2px 16px, 2px 16px;
+    background-position: 0 0, 0 100%, 0 0, 100% 0;
+    transition: background-color 0.2s ease, transform 0.2s ease;
+    outline: none;
+}
+
+.file-drop:hover,
+.file-drop:focus-visible {
+    --trace: var(--secondary-color);
+    background-color: rgba(74, 144, 226, 0.06);
+}
+
+.file-drop:focus-visible {
+    box-shadow: var(--focus-ring);
+}
+
+.file-drop.has-file {
+    --trace: #7cc08f;
+    background-color: rgba(40, 167, 69, 0.05);
+}
+
+.file-drop.bad-file {
+    --trace: #dc3545;
+    background-color: rgba(220, 53, 69, 0.05);
+}
+
+/* last, so dragging another file over a chosen (green) or refused (red) one still shows the moving line */
+.file-drop.dragover {
+    --trace: var(--primary-color);
+    background-color: rgba(33, 23, 112, 0.06);
+    transform: scale(1.01);
+    animation: trace-line 0.5s linear infinite;
+}
+
+@keyframes trace-line {
+    to {
+        background-position: 16px 0, -16px 100%, 0 -16px, 100% 16px;
+    }
+}
+
+.file-drop-empty i {
+    display: block;
+    font-size: 28px;
+    color: var(--secondary-color);
+    margin-bottom: 6px;
+}
+
+.file-drop.dragover .file-drop-empty i {
+    color: var(--primary-color);
+}
+
+.file-drop-empty strong {
+    display: block;
+    font-size: 0.95rem;
+    color: var(--text-color);
+}
+
+.file-drop-empty span {
+    font-size: 0.84rem;
+    color: var(--text-muted);
+}
+
+.file-drop-chosen {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+}
+
+.file-drop-chosen[hidden],
+.file-drop-empty[hidden] {
+    display: none;
+}
+
+.file-drop-chosen i {
+    font-size: 22px;
+    color: #1e6b34;
+}
+
+.file-drop-name {
+    flex: 1;
+    font-weight: 600;
+    font-size: 0.88rem;
+    word-break: break-all;
+}
+
+.file-drop-size {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.file-drop-change {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--secondary-color);
+    white-space: nowrap;
+}
+
+/* History */
+.history-card {
+    max-width: 680px;
+}
+
+.history-list {
+    max-height: 420px;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    margin-bottom: 14px;
+}
+
+.history-entry {
+    border-bottom: 1px solid #eceef3;
+}
+
+.history-entry:last-child {
+    border-bottom: none;
+}
+
+.history-head {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    background: none;
+    border: none;
+    text-align: left;
+    font-family: inherit;
+    font-size: 0.88rem;
+    color: var(--text-color);
+    cursor: pointer;
+}
+
+.history-head:hover {
+    background: rgba(74, 144, 226, 0.06);
+}
+
+.history-head > i {
+    margin-top: 3px;
+    width: 16px;
+    color: var(--secondary-color);
+}
+
+.history-entry.failed .history-head > i {
+    color: #dc3545;
+}
+
+.history-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.history-title,
+.history-sub,
+.history-note {
+    display: block;
+}
+
+.history-title {
+    font-weight: 600;
+}
+
+.history-sub {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    word-break: break-all;
+}
+
+.history-note {
+    font-size: 0.8rem;
+    color: #8a5a00;
+    margin-top: 2px;
+}
+
+.history-entry.failed .history-note {
+    color: #b02a37;
+}
+
+.history-when {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.history-cards {
+    padding: 0 12px 10px 38px;
+}
+
+.history-cards .transfer-row {
+    padding: 4px 0;
+}
+
 /* ---------- Edit a saved card ---------- */
 
 .edit-overlay {

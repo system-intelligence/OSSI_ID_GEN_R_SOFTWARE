@@ -1,6 +1,6 @@
 [package]
 name = "ossi-id-generator"
-version = "1.6.8"
+version = "1.7.0"
 description = "ID Card Generator (Tauri/Rust version)"
 authors = ["ID Card Team"]
 edition = "2021"
@@ -28,6 +28,8 @@ rustybuzz = "0.20"
 argon2 = "0.5"
 aes-gcm = "0.10"
 getrandom = "0.2"
+# v1.7.0 transfer files carry the SHA-256 of their ciphertext, so a badly copied file is not called a wrong password
+sha2 = "0.10"
 
 [profile.release]
 codegen-units = 1

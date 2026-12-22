@@ -189,11 +189,55 @@ and opens that card (preview, history, Edit, Print).
 
 To print cards made on PC A with the ID printer on PC B, without printing any card twice:
 
-1. **PC A: Records → Send to other PC.** Only cards PC A has never printed are included. Choose a password
-   (8+ characters); the encrypted file is saved in `Documents\OSSI ID Generator\exports\`. Those cards are then
-   marked **"Sent to other PC"** on PC A, and printing them there asks for a reprint reason first.
-2. Copy the `.ossi` file to PC B (USB or shared folder). Give the password separately - never on the same USB.
-3. **PC B: Records → Receive**, pick the file and enter the password. Cards are only added: nothing on PC B is
-   overwritten, and a card PC B already has is skipped. PC B then prints them like its own cards.
+1. **PC A: Records → Send to other PC.** **Check the box** next to each card to send (search by name or ID
+   number, *Select all shown*, *Clear*); nothing is chosen for you. Each card shows what already happened to
+   it: *Not printed yet*, *Printed here 2×*, *Sent 1× · last …*, *Received from …*. Choose a password (8+
+   characters, no space at either end); the encrypted file is saved in `Documents\OSSI ID Generator\exports\`.
+   Those cards are then marked **"Sent to other PC"** on PC A, and printing them there asks for a reprint
+   reason first.
+2. Copy the `.ossi` file to PC B (USB, shared folder or remote desktop). Give the password separately - never
+   on the same USB.
+3. **PC B: Records → Receive**, **drag the file onto the box** (or click it to choose), and enter the password.
+   Cards are only added: nothing on PC B is overwritten, and a card PC B already has is skipped. PC B then
+   prints them like its own cards.
 
 Without the password the file cannot be read (Argon2id key + AES-256-GCM). Delete it from the USB once imported.
+
+### Send again, and the history (v1.7.0)
+
+- **A card can be sent more than once**: when PC B could not open the file, a card is needed on a third PC,
+  or a card received from another PC is passed on. Choosing a card that was printed here or sent before shows
+  an amber note: if both PCs print it there are two cards. Each send is a new file (the first is never
+  replaced).
+- **History** (in both windows) lists every file this PC sent or received **and every file that could not be
+  opened, with the reason**: time, file name, the other PC, how many cards were added or skipped, and a
+  *send no.* that is the same on both PCs for one file. Press a line to see its cards; search by file, PC,
+  name or ID number. It is kept in the `transfer_log` table (each card's send / receive also stays in the
+  Print Log).
+
+### "My password is right but it won't open" (v1.7.0)
+
+The lock is the same on every version since v1.1.0, so two PCs never disagree about it. When the right
+password fails, it is almost always one of these, and the app now says which:
+
+| Message | What happened | What to do |
+|---|---|---|
+| *Wrong password - the file itself is fine* | The typed password differs. On a **remote desktop, Caps Lock can be the other way round from your own keyboard** | Press the **eye** to see what you typed; watch for *Caps Lock is on* |
+| *The file is incomplete: it has X of its Y* | The copy did not finish (remote-desktop copy, USB pulled out early) | Copy it again, wait until it finishes |
+| *The file was changed or damaged while it was being copied* | The bytes changed on the way | Copy it again from PC A |
+| *made by a newer version of the app* | PC B has an older app | Install the same version on both PCs |
+
+- Files from v1.7.0 on carry their length and a SHA-256 check, so a bad copy is never reported as a wrong
+  password. Files from older versions (and the website's ID card files) still open, but for them the app
+  can only say *Wrong password, or the file is damaged*.
+- A space before or after the password (pasted from a chat or Notepad) is forgiven when opening, and not
+  allowed when making a password.
+- **v1.7.0 files need v1.7.0 or newer to open** (an older app says to update it). Update both PCs.
+
+### The file boxes (v1.7.0)
+
+Receive and Import from website use a box with a dashed line around it: drag the `.ossi` file from File
+Explorer onto it (the line moves while the file is over it), or click it to choose. It shows the file name
+and size, turns green when a file is chosen and red when the dropped file isn't an `.ossi` file. The window
+setting `dragDropEnabled: false` (`tauri.conf.json`) is what lets the page receive dropped files; it also
+makes dropping a photo or signature on the Front ID's drop areas work (Tauri caught the drop before).
